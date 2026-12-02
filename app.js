@@ -50,7 +50,7 @@ const MODES = [
 const ICON_WIPE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v14M5 4 2 8l3 4M11 4l3 4-3 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_DL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2 12v2h12v-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-const state = { name: "", img: null, url: null, results: {} };
+const state = { name: "", img: null, url: null, results: {}, src: null, bg: null, profile: "logo" };
 
 // ---------------------------------------------------------------- the page
 $("engines").innerHTML = ENGINES.map(
@@ -60,11 +60,12 @@ $("engines").innerHTML = ENGINES.map(
     <div class="panels">${MODES.map(
       (m) => `<figure class="panel" id="${e.id}-${m.id}">
         <header><b>${m.title}</b>${e.run ? `<span class="sub">${m.sub}</span>` : ""}
-          ${e.run ? `<span class="tools"><button class="tool wipe" aria-pressed="false" disabled title="Drag across to compare with the original">${ICON_WIPE}Wipe</button><button class="tool dl" disabled title="Download this SVG" aria-label="Download SVG">${ICON_DL}</button></span>` : ""}</header>
+          ${e.run ? `<span class="tools"><button class="tool diff-btn" aria-pressed="false" disabled title="Show in red where it differs from the original (ΔE > 10)">Diff</button><button class="tool wipe" aria-pressed="false" disabled title="Drag across to compare with the original">${ICON_WIPE}Wipe</button><button class="tool dl" disabled title="Download this SVG" aria-label="Download SVG">${ICON_DL}</button></span>` : ""}</header>
         <div class="stage"><div class="frame"><div class="art">${
           e.run ? '<p class="muted">Import an image to start.</p>' : `<div class="empty"><b>${e.name} not connected yet</b><span>Its vectorizer will run here</span></div>`
-        }</div><img class="peek" alt=""><div class="wipe-line"></div></div></div>
+        }</div><img class="diff" alt=""><img class="peek" alt=""><div class="wipe-line"></div></div></div>
         <footer><span class="colors">${e.run ? "" : '<span class="muted">Awaiting vectorization run</span>'}</span><span class="stats mono">— ms · — KB</span></footer>
+        ${e.run ? '<section class="eval" hidden></section>' : ""}
       </figure>`,
     ).join("")}</div>
   </section>`,
@@ -98,12 +99,59 @@ function show(engine, mode, frame) {
       `${ms} ms · ${(own.length / 1024).toFixed(1)} KB` + (v.background ? ` · bg ${v.background}` : "");
     panel.querySelector(".stage").classList.add("has-art");
     panel.querySelectorAll(".tool").forEach((b) => (b.disabled = false));
-    state.results[id] = { svg: own, v };
+    state.results[id] = { svg: own, v, frame };
     return v;
   } catch (e) {
     panel.querySelector(".art").innerHTML = `<p class="error">${esc(e.message)}</p>`;
     return null;
   }
+}
+
+// ---------------------------------------------------------------- evaluation (eval.js, the standard)
+const VERDICT = { Pass: "pass", "Pass with notes": "notes", Conditional: "cond", Fail: "fail" };
+
+async function evaluate(id, mode) {
+  const r = state.results[id];
+  const box = $(id).querySelector(".eval");
+  box.hidden = false;
+  box.innerHTML = '<p class="muted">Evaluating against the original…</p>';
+  await nextFrame();
+  try {
+    r.m = await Eval.measure(state.src, { v: r.v, own: r.svg, frame: r.frame }, mode, state.bg);
+    $(id).querySelector(".diff").src = r.m.diff.url;
+    renderEval(id);
+  } catch (e) {
+    box.innerHTML = `<p class="error">Couldn't evaluate: ${esc(e.message)}</p>`;
+  }
+}
+
+function renderEval(id) {
+  const r = state.results[id];
+  if (!r || !r.m) return;
+  const s = Eval.score(r.m, state.profile);
+  const cls = VERDICT[s.verdict];
+  const dots = (n) => "●".repeat(n) + "○".repeat(5 - n);
+  const notes = [
+    ...s.hardFails.map((h) => `<li class="hard">Hard fail: ${esc(h)}</li>`),
+    ...(s.floor ? ['<li class="hard">A criterion scores below 3: fails regardless of total.</li>'] : []),
+  ].join("");
+  $(id).querySelector(".eval").innerHTML =
+    `<div class="eval-head"><span class="total ${cls}">${s.total}</span><div>` +
+    `<span class="verdict ${cls}">${s.verdict}</span>` +
+    `<div class="muted small">${state.profile === "text" ? "Text-heavy" : "Logo / brand"} weights · vs the original at ` +
+    `${state.src.w} × ${state.src.h} px · ${r.m.diff.pct.toFixed(1)}% of pixels off by ΔE > 10</div></div></div>` +
+    (notes ? `<ul class="notes">${notes}</ul>` : "") +
+    `<table class="crit"><thead><tr><th>Criterion</th><th>Measured</th><th>Score</th><th class="num">Weight</th></tr></thead><tbody>` +
+    s.rows
+      .map(
+        (c) =>
+          `<tr class="${c.score == null ? "na" : c.score < 3 ? "low" : c.score < 4 ? "warn" : ""}">` +
+          `<td>${c.name}</td><td>${esc(c.value)}${c.limit ? `<div class="muted small">${esc(c.limit)}</div>` : ""}</td>` +
+          `<td class="dots" title="${c.score == null ? "N/A" : c.score + " of 5"}">${c.score == null ? "N/A" : dots(c.score)}</td>` +
+          `<td class="num mono">${c.score == null ? "—" : Math.round(c.share) + "%"}</td></tr>`,
+      )
+      .join("") +
+    "</tbody></table>";
 }
 
 async function load(file) {
@@ -125,7 +173,14 @@ async function load(file) {
     return;
   }
   if (state.url) URL.revokeObjectURL(state.url);
-  Object.assign(state, { name: file.name.replace(/\.[^.]+$/, ""), img, url, results: {} });
+  Object.assign(state, {
+    name: file.name.replace(/\.[^.]+$/, ""),
+    img,
+    url,
+    results: {},
+    src: { img, w: img.naturalWidth, h: img.naturalHeight },
+    bg: null,
+  });
   const kb = `${(file.size / 1024).toFixed(1)} KB`;
   const dim = `${img.naturalWidth} × ${img.naturalHeight} px`;
   $("file-chip").classList.add("loaded");
@@ -145,6 +200,8 @@ async function load(file) {
     p.querySelector(".stats").textContent = "— ms · — KB";
     p.querySelector(".stage").classList.remove("has-art");
     p.querySelectorAll(".tool").forEach((b) => (b.disabled = true));
+    p.querySelector(".eval").hidden = true;
+    p.querySelector(".diff").removeAttribute("src");
   }
   document.querySelectorAll(".peek").forEach((p) => (p.src = url));
   const frame = DTP.Vectorize.workSize(img.naturalWidth, img.naturalHeight); // the tracer's own pixels
@@ -153,7 +210,9 @@ async function load(file) {
   for (const m of MODES) {
     await nextFrame();
     const v = show(apex, m, frame);
+    if (m.id === "removed" && v) state.bg = v.background || null; // (the source's background, as the eraser found it)
     if (m.id === "preserved") source = v;
+    if (v) await evaluate(`${apex.id}-${m.id}`, m.id);
   }
   // the source's colors: what Apex finds with nothing left out
   $("f-palette").textContent = source ? `${source.layers.length} colors` : "—";
@@ -194,6 +253,14 @@ $("zooms").addEventListener("click", (e) => {
   });
 });
 
+$("profile").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  pick($("profile"), b);
+  state.profile = b.dataset.profile;
+  Object.keys(state.results).forEach(renderEval); // (re-scored; nothing measured again)
+});
+
 $("filter").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
@@ -224,6 +291,12 @@ $("engines").addEventListener("click", (e) => {
   const b = e.target.closest(".tool");
   if (!b || b.disabled) return;
   const panel = b.closest(".panel");
+  if (b.classList.contains("diff-btn")) {
+    const on = b.getAttribute("aria-pressed") !== "true";
+    b.setAttribute("aria-pressed", String(on));
+    panel.classList.toggle("diffing", on);
+    return;
+  }
   if (b.classList.contains("wipe")) {
     const on = b.getAttribute("aria-pressed") !== "true";
     b.setAttribute("aria-pressed", String(on));

@@ -59,6 +59,14 @@
         <button class="chip-btn" data-engine="all" aria-pressed="true">All Engines</button>
       </div>
 
+      <div class="side-head rule">
+        <h2 class="label">Scoring profile</h2>
+        <div class="seg" id="profile" role="group" aria-label="Scoring profile">
+          <button data-profile="logo" aria-pressed="true">Logo</button>
+          <button data-profile="text" aria-pressed="false">Text-heavy</button>
+        </div>
+      </div>
+
       <h2 class="label rule">Detected source swatches</h2>
       <div class="chips" id="swatches"><span class="muted small">After an import</span></div>
 
@@ -74,6 +82,7 @@
   <script>window.DTP = {};</script>
   <script src="vendor/apex/vectorize.js"></script>
   <script src="vendor/apex/eraser.js"></script>
+  <script src="eval.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

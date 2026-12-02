@@ -29,5 +29,34 @@ decoding and resizing differ a little between browsers, which changes the traced
   An image with no background to guess (a transparent PNG) is traced as it is, as the Builder does.
 - **Background preserved:** traced with no eraser, so the background is traced as one of the colors.
 
-Not covered: a customer's hand edits in the eraser or the color slider, and SVG / PDF uploads (Apex reads their
+## Evaluation
+
+Right after each trace, `eval.js` scores the result against the original image, per the
+[Vectorized Image Evaluation Standard](https://claude.ai/artifact/XC3wafUwuxE3DK9zMJYMKN) (revision of 2026-12-02): each
+output mode scored on its own, each criterion 1-5 from a measured metric, the Logo or Text-heavy weights (sidebar),
+floors (any criterion under 3 fails), hard fails, and the verdict bands. A criterion's score counts as score / 5 of its
+weight.
+
+Measured at the source's native size, the vector rendered in the source's frame:
+
+| Criterion | Measured here |
+|---|---|
+| Edge & Detail | mean distance between source and render edge maps (both ways), leaving out band steps inside transition areas |
+| Curve & Corner | outline length, vector ÷ source, each after a 3×3 median (shorter: corners rounded; longer: jagged) |
+| Color & Tone | flat fills: ΔE2000 of each traced color's region; transition areas (smooth ramps in the source): mean / p95 ΔE2000. The lower score counts |
+| Structural | SVG parses; hairline gaps between fills (with where); holes in source vs render (with where one was filled in or opened) |
+| Artifact & Noise | paths under 4 px², per megapixel; node count |
+| Transparency & Soft Transitions | soft IoU of the render's alpha against the source's alpha; with the background removed, its foreground; with it kept, the whole frame. Hard or soft alpha thresholds |
+| Aspect Ratio | the vector frame's ratio against the source's; anything outside the viewBox |
+| Typography, Thin Geometry | not measured (they need OCR and line tracing): N/A, their weight shared out |
+
+Hard fail "wrong background for the mode": an opaque background left in the background-removed output, or the
+background missing or replaced in the background-preserved one.
+
+**Diff** shows in red where the render differs from the source by ΔE > 10. Not done here: detail retention %, corner
+retention and angle, wobble, halo width, node ratio to a reference vector, the 4× render and the reviewer's visual check.
+Known bias: heavy JPEG blocking lengthens the source's outline, so a clean vector of a quality-15 JPEG reads about 5%
+short on Curve & Corner.
+
+Not covered by the Apex runner: a customer's hand edits in the eraser or the color slider, and SVG / PDF uploads (Apex reads their
 own shapes instead of tracing a picture).
