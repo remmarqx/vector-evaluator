@@ -1,5 +1,5 @@
 {
-  "about": "Vector Eval test set: each input raster has a known ground-truth SVG. expected_color_count excludes the background.",
+  "about": "Vector Eval test set: each input raster has a known ground-truth SVG. expected_color_count excludes the background. Cases 20-30 add text and thin-geometry logos: \"text\" lists the exact strings (for OCR), \"thin_geometry\" the stroke widths and pattern periods, \"profile\" the standard's weight profile.",
   "cases": [
     {
       "id": "01-badge",
@@ -486,6 +486,454 @@
         "real-world upload: small + compressed"
       ],
       "difficulty": "hard"
+    },
+    {
+      "id": "20-wordmark-serif",
+      "name": "Serif wordmark with emblem",
+      "input": "input/20-wordmark-serif.png",
+      "ground_truth": "ground_truth/20-wordmark-serif.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#14213D",
+        "#F26B1D",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 2,
+      "background": "#FFFFFF",
+      "tests": [
+        "serif counters (a, e, o, B, R, P, &)",
+        "tracked small caps tagline",
+        "3 px rule and ring"
+      ],
+      "difficulty": "medium",
+      "profile": "text",
+      "text": [
+        "H&P",
+        "HARBOR & PINE",
+        "EST. 1987 · COASTAL OUTFITTERS"
+      ],
+      "thin_geometry": {
+        "strokes_px": [
+          3,
+          3
+        ]
+      }
+    },
+    {
+      "id": "21-seal-ring-text",
+      "name": "Seal with ring text and micro-text",
+      "input": "input/21-seal-ring-text.png",
+      "ground_truth": "ground_truth/21-seal-ring-text.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#1A9E8F",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 1,
+      "background": "#FFFFFF",
+      "tests": [
+        "text on a circle",
+        "13 px micro-text ring",
+        "1 px and 2 px concentric rings"
+      ],
+      "difficulty": "hard",
+      "profile": "text",
+      "text": [
+        "QUALITY CRAFTSMANSHIP",
+        "SINCE 1952",
+        "HAND MADE · SMALL BATCH · HAND MADE · SMALL BATCH · HAND MADE · SMALL BATCH · HAND MADE · SMALL BATCH ·",
+        "QC"
+      ],
+      "thin_geometry": {
+        "rings": [
+          {
+            "r": 415,
+            "w": 2
+          },
+          {
+            "r": 405,
+            "w": 1
+          },
+          {
+            "r": 300,
+            "w": 2
+          },
+          {
+            "r": 290,
+            "w": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "22-fine-print-label",
+      "name": "Label with fine print",
+      "input": "input/22-fine-print-label.png",
+      "ground_truth": "ground_truth/22-fine-print-label.svg",
+      "input_size_px": [
+        1000,
+        780
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#14213D",
+        "#F26B1D",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 2,
+      "background": "#FFFFFF",
+      "tests": [
+        "fine print at 14 / 12 / 10 px",
+        "punctuation and digits",
+        "3 px rounded border"
+      ],
+      "difficulty": "hard",
+      "profile": "text",
+      "text": [
+        "N",
+        "ORGANIC COLD BREW",
+        "Single origin · Medium roast · 12 fl oz",
+        "Ingredients: filtered water, organic arabica coffee.",
+        "Keep refrigerated. Shake well. Best within 7 days of opening.",
+        "Packed by North Roasters Co., 1420 Mill St, Portland OR 97201",
+        "Lot 24-1187 · Best by 03/2027 · Recycle where facilities exist",
+        "Nutrition per 355 mL: 5 kcal, fat 0 g, sodium 10 mg, carbs 0 g, protein 0 g",
+        "This product is not intended to diagnose, treat, cure or prevent any disease."
+      ],
+      "thin_geometry": {
+        "strokes_px": [
+          3
+        ]
+      }
+    },
+    {
+      "id": "23-tight-counters",
+      "name": "Heavy type with tight counters",
+      "input": "input/23-tight-counters.png",
+      "ground_truth": "ground_truth/23-tight-counters.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#111111",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 1,
+      "background": "#FFFFFF",
+      "tests": [
+        "small closed counters (e, a, g, 8, 6, B, @, %)",
+        "same words at 150 / 44 / 30 px"
+      ],
+      "difficulty": "hard",
+      "profile": "text",
+      "text": [
+        "BAGGAGE 8086",
+        "aeg bdpq & @ %",
+        "BAGGAGE 8086 aeg bdpq",
+        "Rabbit 9 Ogee 6 Beg"
+      ],
+      "thin_geometry": null
+    },
+    {
+      "id": "24-knockout-outline-text",
+      "name": "Knockout and outline text",
+      "input": "input/24-knockout-outline-text.png",
+      "ground_truth": "ground_truth/24-knockout-outline-text.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#14213D",
+        "#C8102E",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 2,
+      "background": "#FFFFFF",
+      "tests": [
+        "white knockout text on a solid bar",
+        "outline-only letters (4 px stroke)",
+        "tracked small caps"
+      ],
+      "difficulty": "hard",
+      "profile": "text",
+      "text": [
+        "NORTHSIDE",
+        "ROCKETS",
+        "VARSITY · EST 1961"
+      ],
+      "thin_geometry": {
+        "strokes_px": [
+          4
+        ]
+      }
+    },
+    {
+      "id": "25-hatched-shield",
+      "name": "Hatched shield with wordmark",
+      "input": "input/25-hatched-shield.png",
+      "ground_truth": "ground_truth/25-hatched-shield.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#14213D",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 1,
+      "background": "#FFFFFF",
+      "tests": [
+        "2 px diagonal hatching, 8 px period",
+        "1.5 px cross-hatch, 10 px period",
+        "6 px outline"
+      ],
+      "difficulty": "hard",
+      "profile": "logo",
+      "text": [
+        "HATCH & CO."
+      ],
+      "thin_geometry": {
+        "hatch": {
+          "width_px": 2,
+          "period_px": 8,
+          "angle_deg": 45
+        },
+        "cross_hatch": {
+          "width_px": 1.5,
+          "period_px": 10,
+          "angle_deg": 0
+        },
+        "strokes_px": [
+          6,
+          3
+        ]
+      }
+    },
+    {
+      "id": "26-halftone-badge",
+      "name": "Halftone badge",
+      "input": "input/26-halftone-badge.png",
+      "ground_truth": "ground_truth/26-halftone-badge.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#C8102E",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 1,
+      "background": "#FFFFFF",
+      "tests": [
+        "halftone dots, 14 px period, radius 1.2-6 px",
+        "dots must stay dots (no blobs or moiré)"
+      ],
+      "difficulty": "hard",
+      "profile": "logo",
+      "text": [
+        "DOT GRID",
+        "PRINT SHOP"
+      ],
+      "thin_geometry": {
+        "halftone": {
+          "period_px": 14,
+          "dot_radius_px": [
+            1.2,
+            6.0
+          ]
+        },
+        "strokes_px": [
+          8
+        ]
+      }
+    },
+    {
+      "id": "27-pinstripe-banner",
+      "name": "Pinstripe banner, 4:1",
+      "input": "input/27-pinstripe-banner.png",
+      "ground_truth": "ground_truth/27-pinstripe-banner.svg",
+      "input_size_px": [
+        1600,
+        400
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#14213D",
+        "#F2A900",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 2,
+      "background": "#14213D",
+      "tests": [
+        "pinstripes 1 / 1.5 / 2 px, 20 px period",
+        "1 px rules",
+        "wide 4:1 frame"
+      ],
+      "difficulty": "hard",
+      "profile": "text",
+      "text": [
+        "VARSITY ATHLETICS"
+      ],
+      "thin_geometry": {
+        "stripes": {
+          "widths_px": [
+            1,
+            1.5,
+            2
+          ],
+          "period_px": 20
+        },
+        "rules_px": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": "28-monoline-emblem",
+      "name": "Monoline emblem",
+      "input": "input/28-monoline-emblem.png",
+      "ground_truth": "ground_truth/28-monoline-emblem.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#14213D",
+        "#F26B1D",
+        "#1A9E8F",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 3,
+      "background": "#FFFFFF",
+      "tests": [
+        "1.5 px concentric arcs, 12 px apart",
+        "2 px waves",
+        "3 px mountains with sharp joins"
+      ],
+      "difficulty": "hard",
+      "profile": "logo",
+      "text": [
+        "SUMMIT TRAIL CO.",
+        "EST 2024 · MOUNTAIN SUPPLY"
+      ],
+      "thin_geometry": {
+        "strokes_px": [
+          1.5,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "id": "29-fine-print-jpeg-q70",
+      "name": "Fine print label, JPEG q70",
+      "input": "input/29-fine-print-jpeg-q70.jpg",
+      "ground_truth": "ground_truth/22-fine-print-label.svg",
+      "input_size_px": [
+        1000,
+        780
+      ],
+      "format": "JPG",
+      "variant": "jpeg",
+      "jpeg_quality": 70,
+      "expected_colors": [
+        "#14213D",
+        "#F26B1D",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 2,
+      "background": "#FFFFFF",
+      "tests": [
+        "micro-text under JPEG ringing"
+      ],
+      "difficulty": "hard",
+      "profile": "text",
+      "text": [
+        "N",
+        "ORGANIC COLD BREW",
+        "Single origin · Medium roast · 12 fl oz",
+        "Ingredients: filtered water, organic arabica coffee.",
+        "Keep refrigerated. Shake well. Best within 7 days of opening.",
+        "Packed by North Roasters Co., 1420 Mill St, Portland OR 97201",
+        "Lot 24-1187 · Best by 03/2027 · Recycle where facilities exist",
+        "Nutrition per 355 mL: 5 kcal, fat 0 g, sodium 10 mg, carbs 0 g, protein 0 g",
+        "This product is not intended to diagnose, treat, cure or prevent any disease."
+      ],
+      "thin_geometry": {
+        "strokes_px": [
+          3
+        ]
+      }
+    },
+    {
+      "id": "30-wordmark-small-300",
+      "name": "Serif wordmark, small 300 px",
+      "input": "input/30-wordmark-small-300.png",
+      "ground_truth": "ground_truth/20-wordmark-serif.svg",
+      "input_size_px": [
+        300,
+        300
+      ],
+      "format": "PNG",
+      "variant": "small",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#14213D",
+        "#F26B1D",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 2,
+      "background": "#FFFFFF",
+      "tests": [
+        "small source: tagline under 8 px"
+      ],
+      "difficulty": "medium",
+      "profile": "text",
+      "text": [
+        "H&P",
+        "HARBOR & PINE",
+        "EST. 1987 · COASTAL OUTFITTERS"
+      ],
+      "thin_geometry": {
+        "strokes_px": [
+          3,
+          3
+        ]
+      }
     }
   ]
 }

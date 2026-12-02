@@ -63,6 +63,13 @@ own shapes instead of tracing a picture).
 
 ## Test images
 
-`test_sets/input/` holds the 19 images the evaluator was tested with, one file each (PNG / JPG). Each has its known
-ground-truth SVG in `test_sets/ground_truth/` (where one exists) and its details (colors, background, what it tests) in
+`test_sets/input/` holds the test images, one file each (PNG / JPG). Each has its known ground-truth SVG in
+`test_sets/ground_truth/` (where one exists) and its details (colors, background, what it tests) in
 `test_sets/manifest.json`. Import any of them with **Import Image…**.
+
+- **01-19:** the images the evaluator was first tested with (shapes, colors, holes, backgrounds, JPEG, small sizes).
+- **20-30:** logos with text and thin geometry, for Typography & Micro-Text and Thin Geometry & Patterns: serif and
+  heavy wordmarks, ring text, fine print down to 10 px, tight counters, knockout and outline letters (20-24); hatching,
+  halftone dots, pinstripes and monoline strokes (25-28); a JPEG and a small copy (29-30). Their manifest entries add
+  `text` (the exact strings, for OCR), `thin_geometry` (stroke widths, pattern periods) and `profile`. Each input is
+  Chrome's render of its ground-truth SVG, with text outlined to paths.
