@@ -1,0 +1,491 @@
+{
+  "about": "Vector Eval test set: each input raster has a known ground-truth SVG. expected_color_count excludes the background.",
+  "cases": [
+    {
+      "id": "01-badge",
+      "name": "Two-color star badge",
+      "input": "input/01-badge.png",
+      "ground_truth": "ground_truth/01-badge.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#14213D",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 1,
+      "background": "#FFFFFF",
+      "tests": [
+        "baseline",
+        "circles",
+        "star corners"
+      ],
+      "difficulty": "easy"
+    },
+    {
+      "id": "02-crest",
+      "name": "Three-color team crest",
+      "input": "input/02-crest.png",
+      "ground_truth": "ground_truth/02-crest.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#F2A900",
+        "#FFFFFF",
+        "#C8102E"
+      ],
+      "expected_color_count": 2,
+      "background": "#FFFFFF",
+      "tests": [
+        "shared borders",
+        "clipped stripes",
+        "mixed curves + straight edges"
+      ],
+      "difficulty": "easy"
+    },
+    {
+      "id": "03-lettering",
+      "name": "Outlined team lettering",
+      "input": "input/03-lettering.png",
+      "ground_truth": "ground_truth/03-lettering.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#F2A900",
+        "#14213D"
+      ],
+      "expected_color_count": 2,
+      "background": "#FFFFFF",
+      "tests": [
+        "text outlines",
+        "counters",
+        "round joins"
+      ],
+      "difficulty": "medium"
+    },
+    {
+      "id": "04-jersey-number",
+      "name": "Jersey number, 2 outlines",
+      "input": "input/04-jersey-number.png",
+      "ground_truth": "ground_truth/04-jersey-number.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#C8102E",
+        "#FFFFFF",
+        "#111111",
+        "#8A8D91"
+      ],
+      "expected_color_count": 3,
+      "background": "#8A8D91",
+      "tests": [
+        "nested outlines",
+        "miter corners",
+        "non-white background"
+      ],
+      "difficulty": "medium"
+    },
+    {
+      "id": "05-hairlines",
+      "name": "Hairlines 1-24 px",
+      "input": "input/05-hairlines.png",
+      "ground_truth": "ground_truth/05-hairlines.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#14213D"
+      ],
+      "expected_color_count": 1,
+      "background": "#FFFFFF",
+      "tests": [
+        "thin-line survival",
+        "straight edges"
+      ],
+      "difficulty": "hard"
+    },
+    {
+      "id": "06-corners",
+      "name": "Sharp corners and chevrons",
+      "input": "input/06-corners.png",
+      "ground_truth": "ground_truth/06-corners.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#C8102E",
+        "#14213D",
+        "#F2A900"
+      ],
+      "expected_color_count": 3,
+      "background": "#FFFFFF",
+      "tests": [
+        "corner sharpness",
+        "acute angles",
+        "node count"
+      ],
+      "difficulty": "medium"
+    },
+    {
+      "id": "07-curves",
+      "name": "Smooth curves, rings, wave",
+      "input": "input/07-curves.png",
+      "ground_truth": "ground_truth/07-curves.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#14213D",
+        "#FFFFFF",
+        "#1D4ED8",
+        "#0F7B3F",
+        "#F26B1D"
+      ],
+      "expected_color_count": 4,
+      "background": "#FFFFFF",
+      "tests": [
+        "curve smoothness",
+        "concentric shapes",
+        "node count"
+      ],
+      "difficulty": "medium"
+    },
+    {
+      "id": "08-small-details",
+      "name": "Small dots and tiny text",
+      "input": "input/08-small-details.png",
+      "ground_truth": "ground_truth/08-small-details.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#14213D",
+        "#C8102E"
+      ],
+      "expected_color_count": 2,
+      "background": "#FFFFFF",
+      "tests": [
+        "detail preservation",
+        "speck vs detail"
+      ],
+      "difficulty": "hard"
+    },
+    {
+      "id": "09-holes",
+      "name": "Holes and counters",
+      "input": "input/09-holes.png",
+      "ground_truth": "ground_truth/09-holes.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#14213D",
+        "#C8102E"
+      ],
+      "expected_color_count": 2,
+      "background": "#FFFFFF",
+      "tests": [
+        "holes stay holes",
+        "even-odd fill"
+      ],
+      "difficulty": "medium"
+    },
+    {
+      "id": "10-eight-colors",
+      "name": "Eight-color wheel",
+      "input": "input/10-eight-colors.png",
+      "ground_truth": "ground_truth/10-eight-colors.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#C8102E",
+        "#F26B1D",
+        "#F2A900",
+        "#0F7B3F",
+        "#14B8A6",
+        "#1D4ED8",
+        "#7C3AED",
+        "#DB2777",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 8,
+      "background": "#FFFFFF",
+      "tests": [
+        "color count",
+        "color accuracy",
+        "8 regions meeting at center"
+      ],
+      "difficulty": "medium"
+    },
+    {
+      "id": "11-close-colors",
+      "name": "Near-identical blues",
+      "input": "input/11-close-colors.png",
+      "ground_truth": "ground_truth/11-close-colors.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#1D4ED8",
+        "#2457DE",
+        "#1A47C9",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 3,
+      "background": "#FFFFFF",
+      "tests": [
+        "color separation (small ΔE)",
+        "merge vs keep decision"
+      ],
+      "difficulty": "hard"
+    },
+    {
+      "id": "12-gradient",
+      "name": "Gradient fill",
+      "input": "input/12-gradient.png",
+      "ground_truth": "ground_truth/12-gradient.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#F2A900",
+        "#C8102E",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 2,
+      "background": "#FFFFFF",
+      "tests": [
+        "gradient handling (posterize vs reject)",
+        "banding"
+      ],
+      "difficulty": "hard"
+    },
+    {
+      "id": "13-mascot",
+      "name": "Tiger mascot head",
+      "input": "input/13-mascot.png",
+      "ground_truth": "ground_truth/13-mascot.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#F26B1D",
+        "#111111",
+        "#FFFFFF",
+        "#F2A900"
+      ],
+      "expected_color_count": 3,
+      "background": "#FFFFFF",
+      "tests": [
+        "complex shapes",
+        "many small regions",
+        "stroke-drawn lines"
+      ],
+      "difficulty": "hard"
+    },
+    {
+      "id": "14-transparent-bg",
+      "name": "Crest on transparent background",
+      "input": "input/14-transparent-bg.png",
+      "ground_truth": "ground_truth/02-crest.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#F2A900",
+        "#FFFFFF",
+        "#C8102E"
+      ],
+      "expected_color_count": 3,
+      "background": "transparent",
+      "tests": [
+        "alpha handling",
+        "anti-aliased transparent edge"
+      ],
+      "difficulty": "medium"
+    },
+    {
+      "id": "15-colored-bg",
+      "name": "Badge on yellow background",
+      "input": "input/15-colored-bg.png",
+      "ground_truth": "ground_truth/15-colored-bg.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "PNG",
+      "variant": "clean",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#14213D",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 2,
+      "background": "#FFE14D",
+      "tests": [
+        "background detection (non-white)"
+      ],
+      "difficulty": "medium"
+    },
+    {
+      "id": "16-crest-jpeg-q15",
+      "name": "Crest, heavy JPEG",
+      "input": "input/16-crest-jpeg-q15.jpg",
+      "ground_truth": "ground_truth/02-crest.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "JPG",
+      "variant": "jpeg",
+      "jpeg_quality": 15,
+      "expected_colors": [
+        "#F2A900",
+        "#FFFFFF",
+        "#C8102E"
+      ],
+      "expected_color_count": 2,
+      "background": "#FFFFFF",
+      "tests": [
+        "JPEG blocks / ringing",
+        "denoise"
+      ],
+      "difficulty": "hard"
+    },
+    {
+      "id": "17-crest-lowres-120",
+      "name": "Crest, 120 px",
+      "input": "input/17-crest-lowres-120.png",
+      "ground_truth": "ground_truth/02-crest.svg",
+      "input_size_px": [
+        120,
+        120
+      ],
+      "format": "PNG",
+      "variant": "lowres",
+      "jpeg_quality": null,
+      "expected_colors": [
+        "#F2A900",
+        "#FFFFFF",
+        "#C8102E"
+      ],
+      "expected_color_count": 2,
+      "background": "#FFFFFF",
+      "tests": [
+        "low resolution",
+        "upscaling"
+      ],
+      "difficulty": "hard"
+    },
+    {
+      "id": "18-badge-noisy-scan",
+      "name": "Badge, noisy scan",
+      "input": "input/18-badge-noisy-scan.jpg",
+      "ground_truth": "ground_truth/01-badge.svg",
+      "input_size_px": [
+        1000,
+        1000
+      ],
+      "format": "JPG",
+      "variant": "scan",
+      "jpeg_quality": 80,
+      "expected_colors": [
+        "#14213D",
+        "#FFFFFF"
+      ],
+      "expected_color_count": 1,
+      "background": "#FFFFFF",
+      "tests": [
+        "noise",
+        "blur",
+        "off-white paper"
+      ],
+      "difficulty": "hard"
+    },
+    {
+      "id": "19-mascot-jpeg-small",
+      "name": "Mascot, small JPEG",
+      "input": "input/19-mascot-jpeg-small.jpg",
+      "ground_truth": "ground_truth/13-mascot.svg",
+      "input_size_px": [
+        400,
+        400
+      ],
+      "format": "JPG",
+      "variant": "jpeg",
+      "jpeg_quality": 40,
+      "expected_colors": [
+        "#F26B1D",
+        "#111111",
+        "#FFFFFF",
+        "#F2A900"
+      ],
+      "expected_color_count": 3,
+      "background": "#FFFFFF",
+      "tests": [
+        "real-world upload: small + compressed"
+      ],
+      "difficulty": "hard"
+    }
+  ]
+}

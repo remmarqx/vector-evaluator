@@ -60,3 +60,9 @@ short on Curve & Corner.
 
 Not covered by the Apex runner: a customer's hand edits in the eraser or the color slider, and SVG / PDF uploads (Apex reads their
 own shapes instead of tracing a picture).
+
+## Test images
+
+`test_sets/input/` holds the 19 images the evaluator was tested with, one file each (PNG / JPG). Each has its known
+ground-truth SVG in `test_sets/ground_truth/` (where one exists) and its details (colors, background, what it tests) in
+`test_sets/manifest.json`. Import any of them with **Import Image…**.
