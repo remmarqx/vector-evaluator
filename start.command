@@ -3,4 +3,4 @@
 cd "$(dirname "$0")" || exit 1
 PORT=8765
 (sleep 1 && open "http://localhost:$PORT/") &
-exec python3 -m http.server "$PORT" --bind 127.0.0.1
+exec python3 serve.py "$PORT"

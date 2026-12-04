@@ -1,0 +1,203 @@
+// Vectorizer.AI, called as Vexel calls it (vexel: src/modules/upload/vectorizer-ai.service.ts): the image goes to the
+// local server (serve.py), which adds the API key and Vexel's settings (max 8 colors, gap filler off, SVG, nothing kept
+// on their side). One call (one API credit) serves both modes: the API has no background option, so "Background
+// removed" drops the background-colored shapes that reach the frame's edge, the way Apex's eraser takes the background.
+"use strict";
+
+const VectorizerAI = (() => {
+  /** an SVG arc as cubic Béziers, ≤ 90° each (the SVG spec's endpoint-to-center conversion) -> [[x1, y1, x2, y2, x, y]] */
+  function arc(x1, y1, rx, ry, phi, large, sweep, x2, y2) {
+    if (!rx || !ry || (x1 === x2 && y1 === y2)) return [[x1, y1, x2, y2, x2, y2]];
+    (rx = Math.abs(rx)), (ry = Math.abs(ry));
+    const co = Math.cos((phi * Math.PI) / 180), si = Math.sin((phi * Math.PI) / 180);
+    const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2, xp = co * dx + si * dy, yp = -si * dx + co * dy;
+    const lam = (xp * xp) / (rx * rx) + (yp * yp) / (ry * ry);
+    if (lam > 1) (rx *= Math.sqrt(lam)), (ry *= Math.sqrt(lam));
+    const den = rx * rx * yp * yp + ry * ry * xp * xp;
+    let k = Math.sqrt(Math.max(0, (rx * rx * ry * ry - den) / den));
+    if (large === sweep) k = -k;
+    const cxp = (k * rx * yp) / ry, cyp = (-k * ry * xp) / rx;
+    const cx = co * cxp - si * cyp + (x1 + x2) / 2, cy = si * cxp + co * cyp + (y1 + y2) / 2;
+    const ang = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+    let t = ang(1, 0, (xp - cxp) / rx, (yp - cyp) / ry);
+    let dt = ang((xp - cxp) / rx, (yp - cyp) / ry, (-xp - cxp) / rx, (-yp - cyp) / ry);
+    if (!sweep && dt > 0) dt -= 2 * Math.PI;
+    else if (sweep && dt < 0) dt += 2 * Math.PI;
+    const n = Math.max(1, Math.ceil(Math.abs(dt) / (Math.PI / 2) - 1e-9)), h = dt / n, a = (4 / 3) * Math.tan(h / 4);
+    const pt = (t) => [cx + rx * Math.cos(t) * co - ry * Math.sin(t) * si, cy + rx * Math.cos(t) * si + ry * Math.sin(t) * co];
+    const dv = (t) => [-rx * Math.sin(t) * co - ry * Math.cos(t) * si, -rx * Math.sin(t) * si + ry * Math.cos(t) * co];
+    const out = [];
+    for (let j = 0; j < n; j++, t += h) {
+      const p0 = pt(t), d0 = dv(t), p3 = pt(t + h), d3 = dv(t + h);
+      out.push([p0[0] + a * d0[0], p0[1] + a * d0[1], p3[0] - a * d3[0], p3[1] - a * d3[1], p3[0], p3[1]]);
+    }
+    out[n - 1][4] = x2;
+    out[n - 1][5] = y2;
+    return out;
+  }
+
+  /** any SVG path data, through the affine matrix m = [a, b, c, d, e, f] -> { d: absolute M / L / C / Z (the commands
+   *  eval.js reads), box: [x0, y0, x1, y1] over every point and control point } */
+  function absPath(d, m = [1, 0, 0, 1, 0, 0]) {
+    const t = d.match(/[a-df-z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?/gi) || [];
+    const out = [], box = [Infinity, Infinity, -Infinity, -Infinity];
+    let i = 0, cmd = "", x = 0, y = 0, sx = 0, sy = 0, cx = 0, cy = 0, qx = 0, qy = 0, prev = "";
+    const P = (px, py) => {
+      const X = m[0] * px + m[2] * py + m[4], Y = m[1] * px + m[3] * py + m[5];
+      (box[0] = Math.min(box[0], X)), (box[1] = Math.min(box[1], Y)), (box[2] = Math.max(box[2], X)), (box[3] = Math.max(box[3], Y));
+      return `${Math.round(X * 1000) / 1000} ${Math.round(Y * 1000) / 1000}`;
+    };
+    const num = () => Number(t[i++]);
+    const curve = (x1, y1, x2, y2, ex, ey) => out.push(`C${P(x1, y1)} ${P(x2, y2)} ${P(ex, ey)}`);
+    while (i < t.length) {
+      if (/[a-z]/i.test(t[i])) cmd = t[i++];
+      else if (!cmd || /z/i.test(cmd)) { i++; continue; } // (stray number)
+      const C = cmd.toUpperCase(), ox = cmd === C ? 0 : x, oy = cmd === C ? 0 : y;
+      if (C === "Z") { out.push("Z"); (x = sx), (y = sy), (prev = "Z"); continue; }
+      if (i >= t.length) break;
+      if (C === "M") { (x = ox + num()), (y = oy + num()), (sx = x), (sy = y); out.push(`M${P(x, y)}`); cmd = cmd === C ? "L" : "l"; prev = "M"; continue; }
+      if (C === "A") {
+        const rx = num(), ry = num(), phi = num(), large = num(), sweep = num(), ex = ox + num(), ey = oy + num();
+        for (const c of arc(x, y, rx, ry, phi, large, sweep, ex, ey)) curve(...c);
+        (x = ex), (y = ey), (prev = "A");
+        continue;
+      }
+      if (C === "L" || C === "H" || C === "V") {
+        if (C === "H") x = ox + num();
+        else if (C === "V") y = oy + num();
+        else (x = ox + num()), (y = oy + num());
+        out.push(`L${P(x, y)}`);
+        prev = "L";
+        continue;
+      }
+      let x1, y1, x2, y2;
+      if (C === "C" || C === "S") {
+        if (C === "C") (x1 = ox + num()), (y1 = oy + num());
+        else (x1 = prev === "C" ? 2 * x - cx : x), (y1 = prev === "C" ? 2 * y - cy : y);
+        (x2 = ox + num()), (y2 = oy + num());
+      } else { // Q, T: the quadratic's control point, raised to a cubic
+        if (C === "Q") (qx = ox + num()), (qy = oy + num());
+        else (qx = prev === "Q" ? 2 * x - qx : x), (qy = prev === "Q" ? 2 * y - qy : y);
+      }
+      const ex = ox + num(), ey = oy + num();
+      if (C === "Q" || C === "T") (x1 = x + (2 / 3) * (qx - x)), (y1 = y + (2 / 3) * (qy - y)), (x2 = ex + (2 / 3) * (qx - ex)), (y2 = ey + (2 / 3) * (qy - ey)), (prev = "Q");
+      else (cx = x2), (cy = y2), (prev = "C");
+      curve(x1, y1, x2, y2, ex, ey);
+      (x = ex), (y = ey);
+    }
+    return { d: out.join(""), box };
+  }
+  console.assert(absPath("m10 10 h5 v5 l-5 0 z").d === "M10 10L15 10L15 15L10 15Z", "absPath() lines are off");
+  console.assert(absPath("M0 0 Q10 0 10 10").d === "M0 0C6.667 0 10 3.333 10 10", "absPath() curves are off");
+  console.assert(absPath("M0 0 L1 1", [2, 0, 0, 2, 5, 0]).d === "M5 0L7 2", "absPath() transforms are off");
+  {
+    // a half circle from (0,0) to (20,0), sweeping through (10,-10)
+    const c = arc(0, 0, 10, 10, 0, 0, 1, 20, 0);
+    console.assert(c.length === 2 && Math.hypot(c[0][4] - 10, c[0][5] + 10) < 1e-9, "arc() is off", c);
+  }
+
+  /** a shape element -> its outline as path data, in its own coordinates (null: not a filled shape) */
+  function outlineOf(el) {
+    const n = (a) => parseFloat(el.getAttribute(a)) || 0;
+    switch (el.localName) {
+      case "path": return el.getAttribute("d") || "";
+      case "rect": {
+        const x = n("x"), y = n("y"), w = n("width"), h = n("height");
+        let rx = el.hasAttribute("rx") ? n("rx") : n("ry"), ry = el.hasAttribute("ry") ? n("ry") : rx;
+        (rx = Math.min(rx, w / 2)), (ry = Math.min(ry, h / 2));
+        if (!rx || !ry) return `M${x} ${y}H${x + w}V${y + h}H${x}Z`;
+        return `M${x + rx} ${y}H${x + w - rx}A${rx} ${ry} 0 0 1 ${x + w} ${y + ry}V${y + h - ry}A${rx} ${ry} 0 0 1 ${x + w - rx} ${y + h}` +
+          `H${x + rx}A${rx} ${ry} 0 0 1 ${x} ${y + h - ry}V${y + ry}A${rx} ${ry} 0 0 1 ${x + rx} ${y}Z`;
+      }
+      case "circle":
+      case "ellipse": {
+        const cx = n("cx"), cy = n("cy"), rx = el.localName === "circle" ? n("r") : n("rx"), ry = el.localName === "circle" ? n("r") : n("ry");
+        return `M${cx - rx} ${cy}A${rx} ${ry} 0 1 0 ${cx + rx} ${cy}A${rx} ${ry} 0 1 0 ${cx - rx} ${cy}Z`;
+      }
+      case "polygon":
+      case "polyline": return "M" + (el.getAttribute("points") || "") + "Z"; // (a filled polyline closes too)
+      default: return null;
+    }
+  }
+  /** what applies to an element from it and its parents: its fill and fill rule, and the matrix to the root's space */
+  function inherited(el, root) {
+    let fill = null, rule = null, m = [1, 0, 0, 1, 0, 0];
+    for (let e = el; e && e !== root.parentNode; e = e.parentNode) {
+      fill ??= e.style?.fill || e.getAttribute("fill") || null;
+      rule ??= e.style?.fillRule || e.getAttribute("fill-rule") || null;
+      if (e === root) break;
+      const t = e.transform?.baseVal.consolidate();
+      if (t) {
+        const { a, b, c, d, e: E, f } = t.matrix;
+        m = [a * m[0] + c * m[1], b * m[0] + d * m[1], a * m[2] + c * m[3], b * m[2] + d * m[3], a * m[4] + c * m[5] + E, b * m[4] + d * m[5] + f];
+      }
+    }
+    return { fill: fill ?? "#000", rule: rule || "", m };
+  }
+
+  const css = document.createElement("canvas").getContext("2d");
+  const hexOf = (c) => ((css.fillStyle = "#000"), (css.fillStyle = c), css.fillStyle); // (any CSS color -> #rrggbb)
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const lab = (h) => DTP.Vectorize.rgb2lab(...rgb(h));
+
+  let file = null, pending = null;
+  /** the API's SVG for this image (asked once, whichever mode asks first) */
+  function svg() {
+    if (!pending) {
+      const t0 = performance.now();
+      pending = fetch("/api/vectorizer-ai", { method: "POST", headers: { "Content-Type": file.type }, body: file })
+        .then(async (res) => {
+          if (res.ok) return { text: await res.text(), ms: Math.round(performance.now() - t0) };
+          if (res.status === 404 || res.status === 501) throw new Error("Start the app with start.command (Windows: start.bat) to reach Vectorizer.AI.");
+          throw new Error((await res.json().catch(() => null))?.error || `Vectorizer.AI: HTTP ${res.status}`);
+        });
+    }
+    return pending;
+  }
+
+  /** the SVG -> the tracer's result as Apex gives it: { layers: [{ d, hex, rule }], w, h, crop, background } */
+  async function result(dropBg) {
+    const { text, ms } = await svg();
+    const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+    const root = doc.documentElement;
+    if (doc.querySelector("parsererror") || root.nodeName !== "svg") throw new Error("Vectorizer.AI's SVG doesn't parse.");
+    const vb = (root.getAttribute("viewBox") || `0 0 ${parseFloat(root.getAttribute("width"))} ${parseFloat(root.getAttribute("height"))}`)
+      .split(/[\s,]+/).map(Number);
+    if (vb.length !== 4 || !(vb[2] > 0 && vb[3] > 0)) throw new Error("Vectorizer.AI's SVG has no size.");
+    if (root.querySelector("image, use, text")) throw new Error("Vectorizer.AI's SVG has images, references or text this app doesn't read yet.");
+    const shapes = [];
+    for (const el of root.querySelectorAll("path, rect, circle, ellipse, polygon, polyline")) {
+      const d = outlineOf(el);
+      const { fill, rule, m } = inherited(el, root);
+      if (!d || fill === "none" || el.getAttribute("fill-opacity") === "0" || el.closest("defs, clipPath, mask")) continue;
+      const p = absPath(d, m);
+      shapes.push({ d: p.d, hex: hexOf(fill), rule, b: { x: p.box[0], y: p.box[1], width: p.box[2] - p.box[0], height: p.box[3] - p.box[1] } });
+    }
+    // Background removed: the eraser's background color (Apex found it), shapes of that color touching the frame's edge
+    const bg = dropBg ? state.bg : null;
+    const bgLab = bg && lab(bg);
+    const edge = (b) => b.x <= vb[0] + 1 || b.y <= vb[1] + 1 || b.x + b.width >= vb[0] + vb[2] - 1 || b.y + b.height >= vb[1] + vb[3] - 1;
+    const near = (h) => { const l = lab(h); return Math.hypot(l[0] - bgLab[0], l[1] - bgLab[1], l[2] - bgLab[2]) <= 10; };
+    const kept = bg ? shapes.filter((s) => !(edge(s.b) && near(s.hex))) : shapes;
+    // one layer per color (and fill rule). Vectorizer.AI's default shape stacking cuts each shape out of the ones
+    // below, so shapes don't overlap and their order doesn't change the picture
+    const layers = new Map();
+    for (const s of kept) {
+      const k = s.hex + s.rule, L = layers.get(k);
+      if (L) L.d += s.d;
+      else layers.set(k, { d: s.d, hex: s.hex, rule: s.rule });
+    }
+    return { v: { layers: [...layers.values()], w: vb[2], h: vb[3], crop: [-vb[0], -vb[1]], background: bg || null }, ms };
+  }
+
+  return {
+    /** a new image: its one call goes out now */
+    start(f) {
+      file = f;
+      pending = null;
+      svg().catch(() => {}); // (asked now, while Apex traces; a failure shows when a mode asks)
+    },
+    removed: () => result(true),
+    preserved: () => result(false),
+  };
+})();

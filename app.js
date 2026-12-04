@@ -38,6 +38,8 @@ const Apex = {
 };
 
 const ENGINES = [
+  // ownFrame: drawn in its own SVG's viewBox. again: false, a second run costs an API credit, so VM-15 doesn't re-run it
+  { id: "vectorizer-ai", name: "Vectorizer.AI", sub: "API, as Vexel calls it · max 8 colors · 1 credit per new image", run: VectorizerAI, ownFrame: true, again: false },
   { id: "apex", name: "Apex DTP", sub: "Builder flow · colors: auto", run: Apex },
   { id: "vexel-v4r1", name: "Vexel v4-r1", sub: "vectorizer not connected" },
   { id: "vexel-v5", name: "Vexel v5", sub: "vectorizer not connected" },
@@ -50,7 +52,7 @@ const MODES = [
 const ICON_WIPE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v14M5 4 2 8l3 4M11 4l3 4-3 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_DL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2 12v2h12v-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-const state = { name: "", img: null, url: null, results: {}, src: null, bg: null, profile: "logo" };
+const state = { name: "", img: null, url: null, results: {}, src: null, bg: null, profile: "logo", standard: "vm" };
 
 // ---------------------------------------------------------------- the page
 $("engines").innerHTML = ENGINES.map(
@@ -75,21 +77,24 @@ $("filter").insertAdjacentHTML(
   "beforeend",
   ENGINES.map((e) => `<button class="chip-btn" data-engine="${e.id}" aria-pressed="false">${e.name}</button>`).join(""),
 );
+$("filter-count").textContent = `${ENGINES.length} of ${ENGINES.length}`;
 
 // ---------------------------------------------------------------- results
 function swatches(layers) {
   return layers.map((L) => `<i class="sw" style="background:${esc(L.hex)}" title="${esc(L.hex)}"></i>`).join("");
 }
 
-function show(engine, mode, frame) {
+async function show(engine, mode, frame) {
   const id = `${engine.id}-${mode.id}`;
   const panel = $(id);
   const t0 = performance.now();
   try {
-    const v = engine.run[mode.id](state.img);
-    const ms = Math.round(performance.now() - t0);
+    let v = await engine.run[mode.id](state.img);
+    let ms = Math.round(performance.now() - t0);
+    if (v.v) ({ v, ms } = v); // (an API engine reports its own round trip)
+    if (engine.ownFrame) frame = { w: v.w, h: v.h };
     if (!v.layers.length) throw new Error("Nothing traced: the image looks empty (or all background).");
-    const paths = v.layers.map((L) => `<path d="${esc(L.d)}" fill="${esc(L.hex)}"/>`).join("");
+    const paths = v.layers.map((L) => `<path d="${esc(L.d)}" fill="${esc(L.hex)}"${L.rule ? ` fill-rule="${esc(L.rule)}"` : ""}/>`).join("");
     // Apex's own SVG (cropped to the art), downloaded as is; shown in the original's frame so it lines up with it
     const own = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${v.w} ${v.h}">${paths}</svg>`;
     const [cx, cy] = v.crop || [0, 0];
@@ -99,7 +104,7 @@ function show(engine, mode, frame) {
       `${ms} ms · ${(own.length / 1024).toFixed(1)} KB` + (v.background ? ` · bg ${v.background}` : "");
     panel.querySelector(".stage").classList.add("has-art");
     panel.querySelectorAll(".tool").forEach((b) => (b.disabled = false));
-    state.results[id] = { svg: own, v, frame };
+    state.results[id] = { svg: own, v, frame, ms, mode: mode.id, again: engine.again === false ? null : () => engine.run[mode.id](state.img) };
     return v;
   } catch (e) {
     panel.querySelector(".art").innerHTML = `<p class="error">${esc(e.message)}</p>`;
@@ -128,6 +133,7 @@ async function evaluate(id, mode) {
 function renderEval(id) {
   const r = state.results[id];
   if (!r || !r.m) return;
+  if (state.standard === "vm") return renderVM(id);
   const s = Eval.score(r.m, state.profile);
   const cls = VERDICT[s.verdict];
   const dots = (n) => "●".repeat(n) + "○".repeat(5 - n);
@@ -137,9 +143,9 @@ function renderEval(id) {
   ].join("");
   $(id).querySelector(".eval").innerHTML =
     `<div class="eval-head"><span class="total ${cls}">${s.total}</span><div>` +
-    `<span class="verdict ${cls}">${s.verdict}</span>` +
+    `<span class="verdict ${cls}">${s.verdict}</span>${INFO_BTN}` +
     `<div class="muted small">${state.profile === "text" ? "Text-heavy" : "Logo / brand"} weights · vs the original at ` +
-    `${state.src.w} × ${state.src.h} px · ${r.m.diff.pct.toFixed(1)}% of pixels off by ΔE > 10</div></div></div>` +
+    `${state.src.w} × ${state.src.h} px · ${r.m.diff.pct.toFixed(1)}% of pixels off by ΔE > 10</div></div>${DETAILS_BTN}</div>${explain(s, false)}<div class="eval-body">` +
     (notes ? `<ul class="notes">${notes}</ul>` : "") +
     `<table class="crit"><thead><tr><th>Criterion</th><th>Measured</th><th>Score</th><th class="num">Weight</th></tr></thead><tbody>` +
     s.rows
@@ -151,8 +157,163 @@ function renderEval(id) {
           `<td class="num mono">${c.score == null ? "—" : Math.round(c.share) + "%"}</td></tr>`,
       )
       .join("") +
-    "</tbody></table>";
+    "</tbody></table></div>";
+  syncDetails();
 }
+
+// ---------------------------------------------------------------- Vector Metrics (vm.js), the other page
+async function renderVM(id) {
+  const r = state.results[id];
+  const box = $(id).querySelector(".eval");
+  if (!r.vm) {
+    box.innerHTML = '<p class="muted">Measuring against Vector Metrics…</p>';
+    await nextFrame();
+    try {
+      r.vm = await VM.measure(state.src, { v: r.v, own: r.svg, frame: r.frame }, r.mode, r.m, { again: r.again, ms: r.ms });
+    } catch (e) {
+      box.innerHTML = `<p class="error">Couldn't evaluate: ${esc(e.message)}</p>`;
+      return;
+    }
+    if (state.results[id] !== r || state.standard !== "vm") return; // (a new image, or switched back, meanwhile)
+  }
+  // VM-14's reference: Vectorizer.AI's output in the same mode (none for Vectorizer.AI itself)
+  const vz = !id.startsWith("vectorizer-ai") && state.results[`vectorizer-ai-${r.mode}`];
+  const ref = vz && vz.m ? { segments: vz.m.noise.nodes, bytes: new Blob([vz.svg]).size } : null;
+  const s = VM.score(r.m, r.vm, state.profile, ref);
+  const cls = VERDICT[s.verdict];
+  const dots = (n) => "●".repeat(n) + "○".repeat(5 - n);
+  const notes = [
+    ...s.hardFails.map((h) => `<li class="hard">Hard fail: ${esc(h)}</li>`),
+    ...(s.floor ? ['<li class="hard">A metric scores below 3: fails regardless of total.</li>'] : []),
+  ].join("");
+  const CN = Object.fromEntries(Eval.CRITERIA);
+  box.innerHTML =
+    `<div class="eval-head"><span class="total ${cls}">${s.total}</span><div>` +
+    `<span class="verdict ${cls}">${s.verdict}</span>${INFO_BTN}` +
+    `<div class="muted small">Vector Metrics · ${state.profile === "text" ? "Text-heavy" : "Logo / brand"} weights, each criterion its lowest metric · vs the original at ` +
+    `${state.src.w} × ${state.src.h} px · ${r.m.diff.pct.toFixed(1)}% of pixels off by ΔE > 10</div></div>${DETAILS_BTN}</div>${explain(s, true)}<div class="eval-body">` +
+    (notes ? `<ul class="notes">${notes}</ul>` : "") +
+    `<table class="crit"><thead><tr><th>Criterion</th><th>Measured</th><th>Score</th><th class="num">Weight</th></tr></thead><tbody>` +
+    s.rows
+      .map(
+        (c) =>
+          `<tr class="${c.score == null ? "na" : c.score < 3 ? "low" : c.score < 4 ? "warn" : ""}">` +
+          `<td>${c.id} ${c.name}<div class="muted small">${c.crit ? esc(CN[c.crit]) : "Method level"}</div></td>` +
+          `<td>${esc(c.value)}<div class="muted small">${esc(c.limit)}</div></td>` +
+          `<td class="dots" title="${c.score == null ? "N/A" : c.score + " of 5"}">${c.score == null ? "N/A" : dots(c.score)}</td>` +
+          `<td class="num mono" title="${c.share != null ? "Sets its criterion's score" : c.crit && c.score != null ? "Its criterion takes a lower metric" : ""}">${c.share != null ? Math.round(c.share) + "%" : "—"}</td></tr>`,
+      )
+      .join("") +
+    "</tbody></table></div>";
+  syncDetails();
+}
+
+// ---------------------------------------------------------------- details: docked (just the score) or shown
+// All panels follow the top bar's switch; a panel's own Details button flips just that panel until the switch is used.
+const DETAILS_BTN = '<button class="btn small det" type="button" aria-expanded="false">Details</button>';
+const detailsOpen = (box) => (box.dataset.open ? box.dataset.open === "1" : !document.body.classList.contains("docked"));
+// ---------------------------------------------------------------- why this score: the ⓘ next to the verdict
+const INFO_BTN = '<button class="info" type="button" aria-expanded="false" title="Why this verdict and score">i</button>';
+// plain words for each criterion and each Vector Metrics check (the technical name stays beside it)
+const PLAIN = {
+  edge: "Edges and fine detail", curve: "Curves and corners", color: "Colors", structure: "Solid shapes, holes and gaps",
+  noise: "Stray specks and clutter", type: "Text", alpha: "Transparency and soft edges", thin: "Thin lines and patterns",
+  aspect: "Proportions (not stretched or cut off)",
+};
+const PLAIN_VM = {
+  "VM-01": "shapes cover the same areas as the original", "VM-02": "edges sit where the original's edges are",
+  "VM-03": "corners stay sharp", "VM-04": "outlines are smooth, not jagged or rounded off", "VM-05": "the main colors match",
+  "VM-06": "colors inside shapes match", "VM-07": "color fades (gradients) look right", "VM-08": "transparent areas are right",
+  "VM-09": "holes (like inside letters) stay open and no gaps show", "VM-10": "thin lines survive", "VM-11": "no stray specks",
+  "VM-12": "text reads the same", "VM-13": "not stretched or cut off", "VM-14": "the file isn't bloated",
+};
+/** a hard-fail message -> plain words (anything unknown passes through as written) */
+const plainFail = (h) =>
+  /^Invalid or unparseable/.test(h) ? "The file is broken: it can't be opened as an SVG."
+  : /^Embedded raster/.test(h) ? "It has a pasted-in picture instead of real vector shapes."
+  : /nodes: over 50,000/.test(h) ? `The file is far too complex (${h.split(" ")[0]} points; the limit for a logo is 50,000).`
+  : /^Aspect ratio off by/.test(h) ? `The picture is stretched: its proportions are off by ${h.match(/[\d.]+%/)[0]} (more than 1% fails).`
+  : /^Content falls outside/.test(h) ? "Part of the picture is cut off at the edge."
+  : /^Wrong background/.test(h) ? (/removed/.test(h) ? "The background was supposed to be removed, but it's still there." : /preserved/.test(h) ? "The background was supposed to be kept, but it's missing or changed." : "The see-through background came out solid.")
+  : /^File over 10×/.test(h) ? "The file is more than 10 times bigger than Vectorizer.AI's version of the same image."
+  : h;
+/** s: Eval.score's or VM.score's result -> a short, plain explanation (hidden until its ⓘ is clicked) */
+function explain(s, vm) {
+  const crit = vm ? s.crit : s.rows; // (criteria: id, score 1-5 or null, share of the total in %)
+  const name = (c) => PLAIN[c.id] || c.name;
+  const low = vm
+    ? s.rows.filter((r) => r.crit && r.score != null && r.score < 3).map((r) => `${PLAIN_VM[r.id] || r.name} (${r.id}): ${r.score} out of 5`)
+    : s.rows.filter((c) => c.score != null && c.score < 3).map((c) => `${name(c)}: ${c.score} out of 5`);
+  const rule = vm
+    ? "To pass, every check needs at least 3 out of 5 and nothing seriously wrong; then the score decides: 90+ Pass, 80–89 Pass with notes, under 80 needs a touch-up."
+    : "To pass, every area needs at least 3 out of 5 and nothing seriously wrong; then the score decides: 90+ Pass, 80–89 Pass with notes, 70–79 needs a touch-up, under 70 fails.";
+  const li = (a) => a.map((x) => `<li>${esc(x)}</li>`).join("");
+  let verdict;
+  if (s.verdict === "Fail") {
+    const why = [
+      ...s.hardFails.map(plainFail),
+      ...(low.length ? [`${low.length === 1 ? "This scored" : "These scored"} below the minimum of 3 out of 5: ` + low.slice(0, 4).join("; ") + (low.length > 4 ? `; and ${low.length - 4} more` : "") + "."] : []),
+      ...(!vm && s.total < 70 ? [`The score, ${s.total}, is under the 70 needed.`] : []),
+    ];
+    verdict = `<p><b>Fail:</b> not usable as it is, because:</p><ul>${li(why)}</ul>`;
+  } else {
+    const what = { Pass: "good to use as it is", "Pass with notes": "usable, with small flaws worth knowing about", Conditional: "close, but needs a manual touch-up before use" }[s.verdict];
+    verdict = `<p><b>${esc(s.verdict)}:</b> ${what}. Nothing scored below 3 out of 5, nothing is seriously wrong, and the score is ${s.total}.</p>`;
+  }
+  const lost = crit
+    .filter((c) => c.score != null && c.score < 5)
+    .map((c) => ({ c, pts: (c.share * (5 - c.score)) / 5 }))
+    .sort((a, b) => b.pts - a.pts);
+  const na = crit.filter((c) => c.score == null).map((c) => name(c).toLowerCase());
+  const score =
+    `<p><b>Why ${s.total} out of 100:</b> each area is graded 1 to 5 (5 matches the original, 3 is just acceptable, 1 is unusable) ` +
+    `and counts by how much it matters${vm ? "; an area takes the grade of its worst check" : ""}. ` +
+    (lost.length ? "Points lost:</p>" : "Every area got 5 out of 5.</p>") +
+    (lost.length
+      ? `<ul>${li(lost.slice(0, 5).map(({ c, pts }) => `${name(c)}: −${pts.toFixed(1)} (graded ${c.score} out of 5; worth ${Math.round(c.share)}% of the score)`))}` +
+        (lost.length > 5 ? `<li>${lost.length - 5} more, smaller</li>` : "") + "</ul>"
+      : "") +
+    (na.length ? `<p>Not checked here, so the other areas share their weight: ${esc(na.join(", "))}.</p>` : "");
+  return `<div class="why" hidden>${verdict}${score}<p class="muted">${rule}</p></div>`;
+}
+$("engines").addEventListener("click", (e) => {
+  const b = e.target.closest(".info");
+  if (!b) return;
+  const box = b.closest(".eval");
+  box.dataset.why = box.dataset.why === "1" ? "0" : "1";
+  syncDetails();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  document.querySelectorAll('.eval[data-why="1"]').forEach((box) => (box.dataset.why = "0"));
+  syncDetails();
+});
+
+function syncDetails() {
+  const all = document.body.classList.contains("docked");
+  $("details").setAttribute("aria-pressed", String(!all));
+  $("details").textContent = all ? "Show all details" : "Dock all details";
+  document.querySelectorAll(".eval").forEach((box) => {
+    const open = detailsOpen(box);
+    box.classList.toggle("shut", !open);
+    const b = box.querySelector(".det");
+    if (b) (b.setAttribute("aria-expanded", String(open)), (b.textContent = open ? "Hide details" : "Details"));
+    const why = box.querySelector(".why"), info = box.querySelector(".info");
+    if (why) (why.hidden = box.dataset.why !== "1"), info.setAttribute("aria-expanded", String(!why.hidden));
+  });
+}
+$("details").addEventListener("click", () => {
+  document.body.classList.toggle("docked");
+  document.querySelectorAll(".eval").forEach((box) => delete box.dataset.open);
+  syncDetails();
+});
+$("engines").addEventListener("click", (e) => {
+  const b = e.target.closest(".det");
+  if (!b) return;
+  const box = b.closest(".eval");
+  box.dataset.open = detailsOpen(box) ? "0" : "1";
+  syncDetails();
+});
 
 async function load(file) {
   if (!/^image\/(png|jpe?g|webp|gif)$/.test(file.type)) {
@@ -192,10 +353,11 @@ async function load(file) {
   $("f-palette").textContent = "…";
   $("swatches").innerHTML = '<span class="muted small">Tracing…</span>';
 
-  const apex = ENGINES[0];
+  const running = ENGINES.filter((e) => e.run);
+  for (const e of running)
   for (const m of MODES) {
-    const p = $(`${apex.id}-${m.id}`);
-    p.querySelector(".art").innerHTML = '<p class="muted">Tracing…</p>';
+    const p = $(`${e.id}-${m.id}`);
+    p.querySelector(".art").innerHTML = `<p class="muted">${e.ownFrame ? "Waiting for Apex's background…" : "Tracing…"}</p>`;
     p.querySelector(".colors").textContent = "";
     p.querySelector(".stats").textContent = "— ms · — KB";
     p.querySelector(".stage").classList.remove("has-art");
@@ -206,14 +368,22 @@ async function load(file) {
   document.querySelectorAll(".peek").forEach((p) => (p.src = url));
   const frame = DTP.Vectorize.workSize(img.naturalWidth, img.naturalHeight); // the tracer's own pixels
   // (tracing holds the page a few seconds: let "Tracing…" paint first)
+  VectorizerAI.start(file); // (its one call goes out now, while Apex traces)
+  const apex = ENGINES.find((e) => e.id === "apex");
   let source = null;
   for (const m of MODES) {
     await nextFrame();
-    const v = show(apex, m, frame);
+    const v = await show(apex, m, frame);
     if (m.id === "removed" && v) state.bg = v.background || null; // (the source's background, as the eraser found it)
     if (m.id === "preserved") source = v;
     if (v) await evaluate(`${apex.id}-${m.id}`, m.id);
   }
+  // Vectorizer.AI: "Background removed" drops the background Apex's eraser found, so it goes after Apex
+  for (const m of MODES) {
+    $(`vectorizer-ai-${m.id}`).querySelector(".art").innerHTML = '<p class="muted">Vectorizing…</p>';
+    if (await show(ENGINES[0], m, null)) await evaluate(`vectorizer-ai-${m.id}`, m.id);
+  }
+  if (state.standard === "vm") Object.keys(state.results).forEach(renderEval); // (VM-14 compares with Vectorizer.AI's output)
   // the source's colors: what Apex finds with nothing left out
   $("f-palette").textContent = source ? `${source.layers.length} colors` : "—";
   $("swatches").innerHTML = source
@@ -253,6 +423,14 @@ $("zooms").addEventListener("click", (e) => {
   });
 });
 
+$("standard").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  pick($("standard"), b);
+  state.standard = b.dataset.standard;
+  Object.keys(state.results).forEach(renderEval);
+});
+
 $("profile").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
@@ -277,15 +455,15 @@ $("filter").addEventListener("click", (e) => {
 // ---------------------------------------------------------------- compare, wipe, pan, download
 const peek = (on) => document.body.classList.toggle("peeking", on && !!state.img);
 const cmp = $("compare");
-cmp.addEventListener("pointerdown", () => (peek(true), cmp.setAttribute("aria-pressed", "true")));
-for (const ev of ["pointerup", "pointerleave", "pointercancel"])
-  cmp.addEventListener(ev, () => (peek(false), cmp.setAttribute("aria-pressed", "false")));
+const cmpOn = () => cmp.getAttribute("aria-pressed") === "true";
+// a toggle, so the canvases stay free to pan and zoom while it is on
+cmp.addEventListener("click", () => (cmp.setAttribute("aria-pressed", String(!cmpOn())), peek(cmpOn())));
 document.addEventListener("keydown", (e) => {
   if (e.code !== "Space" || e.repeat || e.target.matches("input, textarea")) return;
   e.preventDefault();
   peek(true);
 });
-document.addEventListener("keyup", (e) => e.code === "Space" && peek(false));
+document.addEventListener("keyup", (e) => e.code === "Space" && peek(cmpOn()));
 
 $("engines").addEventListener("click", (e) => {
   const b = e.target.closest(".tool");

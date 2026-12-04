@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="icon" href="data:,">
 </head>
-<body class="view-checker">
+<body class="view-checker docked">
   <header class="top">
     <div class="brand">
       <span class="mark" aria-hidden="true">
@@ -22,6 +22,11 @@
     <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
     <span class="chip file-chip" id="file-chip"><i class="dot"></i><span id="file-text">No image yet</span></span>
     <span class="grow"></span>
+    <div class="seg" id="standard" role="group" aria-label="Evaluation standard">
+      <button data-standard="std" aria-pressed="false" title="Vectorized Image Evaluation Standard: 9 weighted criteria scored 1–5">Evaluation Standard</button>
+      <button data-standard="vm" aria-pressed="true" title="Vector Metrics: 14 checks scored 1–5, grouped into 9 weighted criteria">Vector Metrics</button>
+    </div>
+    <button class="btn small" id="details" aria-pressed="false" title="Dock the scoring details under every result to just the score, or show them all">Show all details</button>
     <div class="seg" id="views" role="group" aria-label="Canvas background">
       <button data-view="checker" aria-pressed="true"><i class="ico checker"></i>Checker</button>
       <button data-view="light" aria-pressed="false"><i class="ico light"></i>Light</button>
@@ -39,7 +44,7 @@
     <aside class="side">
       <div class="side-head">
         <h2 class="label">Original reference</h2>
-        <button class="btn small" id="compare" title="Show the original in every canvas while held (or hold Space)">Hold to Compare</button>
+        <button class="btn small" id="compare" aria-pressed="false" title="Show the original in every canvas until clicked again (or hold Space for a quick peek)">Compare Original</button>
       </div>
       <div class="ref">
         <div class="ref-img" id="original"><p class="muted">Import an image to start.</p></div>
@@ -83,6 +88,8 @@
   <script src="vendor/apex/vectorize.js"></script>
   <script src="vendor/apex/eraser.js"></script>
   <script src="eval.js"></script>
+  <script src="vm.js"></script>
+  <script src="vectorizer-ai.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -152,8 +152,19 @@ main { padding: 12px 20px 40px; display: grid; gap: 22px; align-content: start; 
 .eval { border-top: 1px solid var(--line); padding: 10px; display: grid; gap: 8px; font-size: 12px; }
 .eval[hidden] { display: none; }
 .eval-head { display: flex; align-items: center; gap: 10px; }
+.eval-head .det { margin-left: auto; align-self: flex-start; }
+.eval.shut .eval-body { display: none; }
+.eval-body { display: grid; gap: 8px; }
 .total { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 2ch; }
 .verdict { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+.info { width: 16px; height: 16px; margin-left: 6px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--panel);
+  color: var(--muted); font: italic 700 10px/14px Georgia, serif; cursor: pointer; vertical-align: middle; }
+.info:hover, .info[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.why { padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 4px; font-size: 12px; }
+.why[hidden] { display: none; }
+.why p { margin: 0; }
+.why p + p, .why ul + p, .why p + ul { margin-top: 4px; }
+.why ul { margin: 2px 0 0; padding-left: 18px; }
 .pass { color: var(--ok); } .verdict.pass { background: var(--ok-soft); }
 .notes { color: var(--ok); } .verdict.notes { background: var(--ok-soft); }
 .cond { color: #b45309; } .verdict.cond { background: #fdf3e2; }

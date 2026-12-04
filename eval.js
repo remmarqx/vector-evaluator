@@ -321,12 +321,10 @@ const Eval = (() => {
     // render in the source's frame, at its native size
     const { v, frame } = out;
     const [cx, cy] = v.crop || [0, 0];
-    const paths = v.layers.map((L) => `<path d="${L.d}" fill="${L.hex}"/>`).join("");
-    const r = await rasterize(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${-cx} ${-cy} ${frame.w} ${frame.h}" preserveAspectRatio="none">${paths}</svg>`,
-      w,
-      h,
-    );
+    const paths = v.layers.map((L) => `<path d="${L.d}" fill="${L.hex}"${L.rule ? ` fill-rule="${L.rule}"` : ""}/>`).join("");
+    const svgAt = (W, H) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="${-cx} ${-cy} ${frame.w} ${frame.h}" preserveAspectRatio="none">${paths}</svg>`;
+    const r = await rasterize(svgAt(w, h), w, h);
     const S = over(px, bgRgb), R = over(r, bgRgb);
 
     // ink: what isn't background, in the source and in the render. Background kept: any background-colored pixel
@@ -529,6 +527,7 @@ const Eval = (() => {
       alpha: { iou, what: alphaWhat, soft, wrongBg },
       aspect: { err: ratioErr, clipped },
       diff: { url: dc.toDataURL(), pct: (off / n) * 100 },
+      raw: { px, r, S, R, srcInk, outInk, bgRgb, bgLab, svgAt, ramp }, // (for vm.js)
     };
   }
 
@@ -616,5 +615,8 @@ const Eval = (() => {
   }
   console.assert(band(0.4, [0.5, 1, 1.5, 3]) === 5 && band(2, [0.5, 1, 1.5, 3]) === 2 && band(9, [0.5, 1, 1.5, 3]) === 1, "band() is off");
 
-  return { measure, score, CRITERIA };
+  return {
+    measure, score, CRITERIA, WEIGHTS,
+    lib: { de2000, de76, labOf, rgbaOf, rasterize, distance, holes, contours, hexRgb },
+  };
 })();
