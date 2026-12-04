@@ -64,11 +64,17 @@ own shapes instead of tracing a picture).
 ## Vector Metrics
 
 The **Vector Metrics** toggle in the top bar re-scores the same results against
-[Vector Metrics](https://claude.ai/artifact/PYiAmvPHN5qh4g7kNuPHCH) rev 21 (`vm.js`): 14 metrics scored 1–5, each
+[Vector Metrics](https://claude.ai/artifact/PYiAmvPHN5qh4g7kNuPHCH) rev 42 (`vm.js`): 14 metrics scored 1–5, each
 criterion taking its lowest metric, weighted by the Logo / Text-heavy profile. An image passes only when every metric
 scores 3 or more, the weighted score is 80 or more and no hard fail fires (90+ Pass, 80+ Pass with notes, under 80
 Conditional). VM-15 scores the method and isn't in the image score. VM-14 compares with Vectorizer.AI's output in the
 same mode. Measured on first view, then cached.
+
+Vectorizer.AI is the benchmark. Under every other engine the page shows **benchmark parity** against Vectorizer.AI's
+output of the same image and mode: BP-1 score gap, BP-3 win (+2 or more), tie or loss (−2 or less), BP-2 the metrics
+where it's behind or ahead, BP-4 how closely the two drawings agree (diagnostic only, measured at 1×), BP-5 segments,
+size and time as ratios. The doc's set-level verdict (Ahead, At parity, Behind) needs a whole test set, so the page
+doesn't give it.
 
 Not measured (N/A, weight shared out): VM-03 corners, VM-10 thin features, VM-12 text (OCR), the reviewer's visual
 check. Partly measured: VM-04 (no wobble or false circles), VM-08 (no halo), VM-09 (no sub-pixel gaps), VM-11 (no
@@ -92,8 +98,8 @@ gitignored), then start the app with `start.command` (Windows: `start.bat`):
 VECTORIZER_AI_KEY="Basic ..."
 ```
 
-One call serves both panels. The API has no background option, so **Background removed** is the same SVG without the
-background-colored shapes that touch the frame's edge, using the background Apex's eraser found. Vector Metrics doesn't
+One call serves both panels. The API has no background option, so **Background removed** is the same SVG without its
+largest shape touching all four borders, the rule Vector Metrics sets for the benchmark. Vector Metrics doesn't
 re-run it for VM-15 (that would cost another credit).
 
 ## Test images

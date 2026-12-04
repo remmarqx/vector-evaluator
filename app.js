@@ -39,7 +39,8 @@ const Apex = {
 
 const ENGINES = [
   // ownFrame: drawn in its own SVG's viewBox. again: false, a second run costs an API credit, so VM-15 doesn't re-run it
-  { id: "vectorizer-ai", name: "Vectorizer.AI", sub: "API, as Vexel calls it · max 8 colors · 1 credit per new image", run: VectorizerAI, ownFrame: true, again: false },
+  { id: "vectorizer-ai", name: "Vectorizer.AI", sub: "the benchmark · API, as Vexel calls it · max 8 colors · 1 credit per new image", run: VectorizerAI, ownFrame: true, again: false,
+    subs: { removed: "largest shape touching all four borders removed", preserved: "as the API returns it" } },
   { id: "apex", name: "Apex DTP", sub: "Builder flow · colors: auto", run: Apex },
   { id: "vexel-v4r1", name: "Vexel v4-r1", sub: "vectorizer not connected" },
   { id: "vexel-v5", name: "Vexel v5", sub: "vectorizer not connected" },
@@ -61,7 +62,7 @@ $("engines").innerHTML = ENGINES.map(
       <span class="pill${e.run ? " active" : ""}">${e.run ? "Active" : "Standby"}</span></div>
     <div class="panels">${MODES.map(
       (m) => `<figure class="panel" id="${e.id}-${m.id}">
-        <header><b>${m.title}</b>${e.run ? `<span class="sub">${m.sub}</span>` : ""}
+        <header><b>${m.title}</b>${e.run ? `<span class="sub">${e.subs?.[m.id] ?? m.sub}</span>` : ""}
           ${e.run ? `<span class="tools"><button class="tool diff-btn" aria-pressed="false" disabled title="Show in red where it differs from the original (ΔE > 10)">Diff</button><button class="tool wipe" aria-pressed="false" disabled title="Drag across to compare with the original">${ICON_WIPE}Wipe</button><button class="tool dl" disabled title="Download this SVG" aria-label="Download SVG">${ICON_DL}</button></span>` : ""}</header>
         <div class="stage"><div class="frame"><div class="art">${
           e.run ? '<p class="muted">Import an image to start.</p>' : `<div class="empty"><b>${e.name} not connected yet</b><span>Its vectorizer will run here</span></div>`
@@ -90,8 +91,8 @@ async function show(engine, mode, frame) {
   const t0 = performance.now();
   try {
     let v = await engine.run[mode.id](state.img);
-    let ms = Math.round(performance.now() - t0);
-    if (v.v) ({ v, ms } = v); // (an API engine reports its own round trip)
+    let ms = Math.round(performance.now() - t0), cached = false;
+    if (v.v) ({ v, ms, cached } = v); // (an API engine reports its own round trip, and whether it came from the cache)
     if (engine.ownFrame) frame = { w: v.w, h: v.h };
     if (!v.layers.length) throw new Error("Nothing traced: the image looks empty (or all background).");
     const paths = v.layers.map((L) => `<path d="${esc(L.d)}" fill="${esc(L.hex)}"${L.rule ? ` fill-rule="${esc(L.rule)}"` : ""}/>`).join("");
@@ -104,7 +105,7 @@ async function show(engine, mode, frame) {
       `${ms} ms · ${(own.length / 1024).toFixed(1)} KB` + (v.background ? ` · bg ${v.background}` : "");
     panel.querySelector(".stage").classList.add("has-art");
     panel.querySelectorAll(".tool").forEach((b) => (b.disabled = false));
-    state.results[id] = { svg: own, v, frame, ms, mode: mode.id, again: engine.again === false ? null : () => engine.run[mode.id](state.img) };
+    state.results[id] = { svg: own, v, frame, ms, cached, mode: mode.id, again: engine.again === false ? null : () => engine.run[mode.id](state.img) };
     return v;
   } catch (e) {
     panel.querySelector(".art").innerHTML = `<p class="error">${esc(e.message)}</p>`;
@@ -124,7 +125,7 @@ async function evaluate(id, mode) {
   try {
     r.m = await Eval.measure(state.src, { v: r.v, own: r.svg, frame: r.frame }, mode, state.bg);
     $(id).querySelector(".diff").src = r.m.diff.url;
-    renderEval(id);
+    await renderEval(id);
   } catch (e) {
     box.innerHTML = `<p class="error">Couldn't evaluate: ${esc(e.message)}</p>`;
   }
@@ -165,21 +166,25 @@ function renderEval(id) {
 async function renderVM(id) {
   const r = state.results[id];
   const box = $(id).querySelector(".eval");
-  if (!r.vm) {
+  // Vectorizer.AI's output in the same mode is the benchmark (VM-14's reference, BP-1 to BP-5); not for itself
+  const vzId = `vectorizer-ai-${r.mode}`, vz = id !== vzId && state.results[vzId];
+  if (!r.vm || (vz && vz.m && !vz.vm)) {
     box.innerHTML = '<p class="muted">Measuring against Vector Metrics…</p>';
     await nextFrame();
     try {
-      r.vm = await VM.measure(state.src, { v: r.v, own: r.svg, frame: r.frame }, r.mode, r.m, { again: r.again, ms: r.ms });
+      await vmOf(id);
     } catch (e) {
       box.innerHTML = `<p class="error">Couldn't evaluate: ${esc(e.message)}</p>`;
       return;
     }
+    if (vz && vz.m) await vmOf(vzId).catch(() => null); // (its own panel says what went wrong)
     if (state.results[id] !== r || state.standard !== "vm") return; // (a new image, or switched back, meanwhile)
   }
-  // VM-14's reference: Vectorizer.AI's output in the same mode (none for Vectorizer.AI itself)
-  const vz = !id.startsWith("vectorizer-ai") && state.results[`vectorizer-ai-${r.mode}`];
-  const ref = vz && vz.m ? { segments: vz.m.noise.nodes, bytes: new Blob([vz.svg]).size } : null;
+  const size = (x) => new Blob([x.svg]).size;
+  const ref = vz && vz.m ? { segments: vz.m.noise.nodes, bytes: size(vz) } : null;
   const s = VM.score(r.m, r.vm, state.profile, ref);
+  const S = vz && vz.vm ? VM.score(vz.m, vz.vm, state.profile, null) : null;
+  const bp = S && VM.parity(s, r.vm, { ms: r.ms, segments: r.m.noise.nodes, bytes: size(r) }, S, vz.vm, { ms: vz.cached ? null : vz.ms, segments: vz.m.noise.nodes, bytes: size(vz) });
   const cls = VERDICT[s.verdict];
   const dots = (n) => "●".repeat(n) + "○".repeat(5 - n);
   const notes = [
@@ -191,8 +196,12 @@ async function renderVM(id) {
     `<div class="eval-head"><span class="total ${cls}">${s.total}</span><div>` +
     `<span class="verdict ${cls}">${s.verdict}</span>${INFO_BTN}` +
     `<div class="muted small">Vector Metrics · ${state.profile === "text" ? "Text-heavy" : "Logo / brand"} weights, each criterion its lowest metric · vs the original at ` +
-    `${state.src.w} × ${state.src.h} px · ${r.m.diff.pct.toFixed(1)}% of pixels off by ΔE > 10</div></div>${DETAILS_BTN}</div>${explain(s, true)}<div class="eval-body">` +
+    `${state.src.w} × ${state.src.h} px · ${r.m.diff.pct.toFixed(1)}% of pixels off by ΔE > 10</div>` +
+    (bp ? `<div class="bench ${bp.result}">vs Vectorizer.AI: <b>${bp.gap > 0 ? "+" : ""}${bp.gap}</b> (${S.total}), a ${bp.result}</div>`
+      : id === vzId ? '<div class="bench">The benchmark the other engines are compared with</div>' : "") +
+    `</div>${DETAILS_BTN}</div>${explain(s, true, bp)}<div class="eval-body">` +
     (notes ? `<ul class="notes">${notes}</ul>` : "") +
+    (bp ? benchTable(bp, S) : "") +
     `<table class="crit"><thead><tr><th>Criterion</th><th>Measured</th><th>Score</th><th class="num">Weight</th></tr></thead><tbody>` +
     s.rows
       .map(
@@ -206,6 +215,28 @@ async function renderVM(id) {
       .join("") +
     "</tbody></table></div>";
   syncDetails();
+}
+
+/** one result's Vector Metrics measurement, made once (both its own panel and the panels that compare with it ask) */
+function vmOf(id) {
+  const r = state.results[id];
+  r.vmP ||= VM.measure(state.src, { v: r.v, own: r.svg, frame: r.frame }, r.mode, r.m, { again: r.again, ms: r.ms }).then((x) => (r.vm = x));
+  return r.vmP;
+}
+/** BP-1 to BP-5 as a small table above the metrics */
+function benchTable(bp, S) {
+  const f = (x, d = 2) => (x == null ? "—" : x.toFixed(d));
+  const trail = bp.gaps.filter((g) => g.gap < 0), lead = bp.gaps.filter((g) => g.gap > 0);
+  const list = (a) => a.map((g) => `${g.id} ${g.name} ${g.gap > 0 ? "+" : ""}${g.gap}`).join(", ");
+  const rows = [
+    ["BP-1 Score gap", `${bp.gap > 0 ? "+" : ""}${bp.gap} points (Vectorizer.AI scores ${S.total})`],
+    ["BP-3 Result", `${bp.result[0].toUpperCase() + bp.result.slice(1)} (win at +2 or more, loss at −2 or less)`],
+    ["BP-2 Metric gaps", trail.length || lead.length ? (trail.length ? `Behind on ${list(trail)}` : "Behind on none") + (lead.length ? `; ahead on ${list(lead)}` : "") : "Same score on every metric"],
+    ["BP-4 Agreement", `Shapes overlap ${f(bp.agree.iou, 3)}, edges ${f(bp.agree.dev)} px apart (diagnostic only, never a gate)`],
+    ["BP-5 Cost", `${f(bp.cost.segments)}× its segments, ${f(bp.cost.bytes)}× its file size` + (bp.cost.time != null ? `, ${f(bp.cost.time)}× its time` : "; time not compared (Vectorizer.AI's result came from the cache)")],
+  ];
+  return `<table class="crit bench-t"><thead><tr><th colspan="2">Benchmark parity · vs Vectorizer.AI on this image</th></tr></thead><tbody>` +
+    rows.map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join("") + "</tbody></table>";
 }
 
 // ---------------------------------------------------------------- details: docked (just the score) or shown
@@ -238,7 +269,7 @@ const plainFail = (h) =>
   : /^File over 10×/.test(h) ? "The file is more than 10 times bigger than Vectorizer.AI's version of the same image."
   : h;
 /** s: Eval.score's or VM.score's result -> a short, plain explanation (hidden until its ⓘ is clicked) */
-function explain(s, vm) {
+function explain(s, vm, bp = null) {
   const crit = vm ? s.crit : s.rows; // (criteria: id, score 1-5 or null, share of the total in %)
   const name = (c) => PLAIN[c.id] || c.name;
   const low = vm
@@ -274,7 +305,13 @@ function explain(s, vm) {
         (lost.length > 5 ? `<li>${lost.length - 5} more, smaller</li>` : "") + "</ul>"
       : "") +
     (na.length ? `<p>Not checked here, so the other areas share their weight: ${esc(na.join(", "))}.</p>` : "");
-  return `<div class="why" hidden>${verdict}${score}<p class="muted">${rule}</p></div>`;
+  const behind = bp ? bp.gaps.filter((g) => g.gap < 0).map((g) => `${PLAIN_VM[g.id] || g.name} (${g.id}, ${g.gap})`) : [];
+  const bench = !bp ? "" :
+    `<p><b>Against Vectorizer.AI</b> (the benchmark, judged against the same original): ` +
+    (bp.result === "win" ? `${bp.gap} points better, a win` : bp.result === "loss" ? `${-bp.gap} points worse, a loss` : `within 2 points, a tie`) +
+    (behind.length ? `. It does worse on: ${esc(behind.join("; "))}` : ". It does no worse on any check") +
+    `. Being different from Vectorizer.AI isn't marked down; only closeness to the original counts.</p>`;
+  return `<div class="why" hidden>${verdict}${score}${bench}<p class="muted">${rule}</p></div>`;
 }
 $("engines").addEventListener("click", (e) => {
   const b = e.target.closest(".info");
@@ -357,7 +394,7 @@ async function load(file) {
   for (const e of running)
   for (const m of MODES) {
     const p = $(`${e.id}-${m.id}`);
-    p.querySelector(".art").innerHTML = `<p class="muted">${e.ownFrame ? "Waiting for Apex's background…" : "Tracing…"}</p>`;
+    p.querySelector(".art").innerHTML = `<p class="muted">${e.ownFrame ? "Waiting for Apex to finish…" : "Tracing…"}</p>`;
     p.querySelector(".colors").textContent = "";
     p.querySelector(".stats").textContent = "— ms · — KB";
     p.querySelector(".stage").classList.remove("has-art");
@@ -378,7 +415,7 @@ async function load(file) {
     if (m.id === "preserved") source = v;
     if (v) await evaluate(`${apex.id}-${m.id}`, m.id);
   }
-  // Vectorizer.AI: "Background removed" drops the background Apex's eraser found, so it goes after Apex
+  // Vectorizer.AI: its call went out above; drawn once Apex is done (the page is busy while Apex traces)
   for (const m of MODES) {
     $(`vectorizer-ai-${m.id}`).querySelector(".art").innerHTML = '<p class="muted">Vectorizing…</p>';
     if (await show(ENGINES[0], m, null)) await evaluate(`vectorizer-ai-${m.id}`, m.id);

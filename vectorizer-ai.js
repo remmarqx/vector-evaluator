@@ -1,7 +1,7 @@
 // Vectorizer.AI, called as Vexel calls it (vexel: src/modules/upload/vectorizer-ai.service.ts): the image goes to the
 // local server (serve.py), which adds the API key and Vexel's settings (max 8 colors, gap filler off, SVG, nothing kept
 // on their side). One call (one API credit) serves both modes: the API has no background option, so "Background
-// removed" drops the background-colored shapes that reach the frame's edge, the way Apex's eraser takes the background.
+// removed" drops the largest shape touching all four borders, the rule Vector Metrics sets for its benchmark.
 "use strict";
 
 const VectorizerAI = (() => {
@@ -137,8 +137,6 @@ const VectorizerAI = (() => {
 
   const css = document.createElement("canvas").getContext("2d");
   const hexOf = (c) => ((css.fillStyle = "#000"), (css.fillStyle = c), css.fillStyle); // (any CSS color -> #rrggbb)
-  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-  const lab = (h) => DTP.Vectorize.rgb2lab(...rgb(h));
 
   let file = null, pending = null;
   /** the API's SVG for this image (asked once, whichever mode asks first) */
@@ -147,7 +145,7 @@ const VectorizerAI = (() => {
       const t0 = performance.now();
       pending = fetch("/api/vectorizer-ai", { method: "POST", headers: { "Content-Type": file.type }, body: file })
         .then(async (res) => {
-          if (res.ok) return { text: await res.text(), ms: Math.round(performance.now() - t0) };
+          if (res.ok) return { text: await res.text(), ms: Math.round(performance.now() - t0), cached: res.headers.get("X-Cache") === "hit" };
           if (res.status === 404 || res.status === 501) throw new Error("Start the app with start.command (Windows: start.bat) to reach Vectorizer.AI.");
           throw new Error((await res.json().catch(() => null))?.error || `Vectorizer.AI: HTTP ${res.status}`);
         });
@@ -157,7 +155,7 @@ const VectorizerAI = (() => {
 
   /** the SVG -> the tracer's result as Apex gives it: { layers: [{ d, hex, rule }], w, h, crop, background } */
   async function result(dropBg) {
-    const { text, ms } = await svg();
+    const { text, ms, cached } = await svg();
     const doc = new DOMParser().parseFromString(text, "image/svg+xml");
     const root = doc.documentElement;
     if (doc.querySelector("parsererror") || root.nodeName !== "svg") throw new Error("Vectorizer.AI's SVG doesn't parse.");
@@ -173,12 +171,11 @@ const VectorizerAI = (() => {
       const p = absPath(d, m);
       shapes.push({ d: p.d, hex: hexOf(fill), rule, b: { x: p.box[0], y: p.box[1], width: p.box[2] - p.box[0], height: p.box[3] - p.box[1] } });
     }
-    // Background removed: the eraser's background color (Apex found it), shapes of that color touching the frame's edge
-    const bg = dropBg ? state.bg : null;
-    const bgLab = bg && lab(bg);
-    const edge = (b) => b.x <= vb[0] + 1 || b.y <= vb[1] + 1 || b.x + b.width >= vb[0] + vb[2] - 1 || b.y + b.height >= vb[1] + vb[3] - 1;
-    const near = (h) => { const l = lab(h); return Math.hypot(l[0] - bgLab[0], l[1] - bgLab[1], l[2] - bgLab[2]) <= 10; };
-    const kept = bg ? shapes.filter((s) => !(edge(s.b) && near(s.hex))) : shapes;
+    // Background removed, as Vector Metrics says (rev 42, "Vectorizer.AI benchmark"): the largest shape touching all
+    // four borders is the background, and goes. An approximation: the API has no background-removal option
+    const all4 = (b) => b.x <= vb[0] + 1 && b.y <= vb[1] + 1 && b.x + b.width >= vb[0] + vb[2] - 1 && b.y + b.height >= vb[1] + vb[3] - 1;
+    const bgShape = dropBg ? shapes.filter((s) => all4(s.b)).sort((p, q) => q.b.width * q.b.height - p.b.width * p.b.height)[0] : null;
+    const kept = bgShape ? shapes.filter((s) => s !== bgShape) : shapes;
     // one layer per color (and fill rule). Vectorizer.AI's default shape stacking cuts each shape out of the ones
     // below, so shapes don't overlap and their order doesn't change the picture
     const layers = new Map();
@@ -187,7 +184,7 @@ const VectorizerAI = (() => {
       if (L) L.d += s.d;
       else layers.set(k, { d: s.d, hex: s.hex, rule: s.rule });
     }
-    return { v: { layers: [...layers.values()], w: vb[2], h: vb[3], crop: [-vb[0], -vb[1]], background: bg || null }, ms };
+    return { v: { layers: [...layers.values()], w: vb[2], h: vb[3], crop: [-vb[0], -vb[1]], background: bgShape ? bgShape.hex : null }, ms, cached };
   }
 
   return {

@@ -52,7 +52,7 @@ OPENER = urllib.request.build_opener(NoRedirect)
 
 
 def vectorize(image, ctype, mode):
-    """-> (status, body bytes, content type)"""
+    """-> (status, body bytes, content type[, cached])"""
     key = api_key()
     if not key:
         return 503, err("Vectorizer.AI isn't set up: put VECTORIZER_AI_KEY=\"Basic ...\" in .env next to serve.py "
@@ -61,7 +61,7 @@ def vectorize(image, ctype, mode):
     cached = os.path.join(CACHE, hashlib.sha256(image + json.dumps(fields, sort_keys=True).encode()).hexdigest() + ".svg")
     if mode == "production" and os.path.exists(cached):
         with open(cached, "rb") as f:
-            return 200, f.read(), "image/svg+xml"
+            return 200, f.read(), "image/svg+xml", True
     b = uuid.uuid4().hex
     body = b"".join(
         [f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields.items()]
@@ -104,9 +104,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
-    def send(self, status, body, ctype):
+    def send(self, status, body, ctype, headers={}):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
+        for k, v in headers.items():
+            self.send_header(k, v)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -131,7 +133,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not 0 < n <= MAX_BYTES or not re.fullmatch(r"image/(png|jpeg|webp|gif)", ctype):
             return self.send(400, err("Send a PNG, JPG, WebP or GIF of at most 20 MB."), "application/json")
         mode = "test" if urllib.parse.parse_qs(url.query).get("mode") == ["test"] else "production"
-        self.send(*vectorize(self.rfile.read(n), ctype, mode))
+        status, body, out_type, *cached = vectorize(self.rfile.read(n), ctype, mode)
+        self.send(status, body, out_type, {"X-Cache": "hit"} if cached else {})
 
 
 if __name__ == "__main__":

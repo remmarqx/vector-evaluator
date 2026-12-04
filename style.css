@@ -162,6 +162,9 @@ main { padding: 12px 20px 40px; display: grid; gap: 22px; align-content: start; 
 .info:hover, .info[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .why { padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 4px; font-size: 12px; }
 .why[hidden] { display: none; }
+.bench { margin-top: 2px; font-size: 11px; color: var(--muted); }
+.bench.win b { color: var(--ok); } .bench.loss b { color: var(--error); }
+.bench-t td:first-child { width: 9.5em; }
 .why p { margin: 0; }
 .why p + p, .why ul + p, .why p + ul { margin-top: 4px; }
 .why ul { margin: 2px 0 0; padding-left: 18px; }

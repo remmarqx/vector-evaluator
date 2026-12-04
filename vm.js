@@ -1,5 +1,5 @@
 // Scores a vectorized result against its source per Vector Metrics (https://claude.ai/artifact/PYiAmvPHN5qh4g7kNuPHCH).
-// Vector Metrics rev: 21 (/metric-check compares this with the doc; docs/vector-metrics.txt is that revision's text)
+// Vector Metrics rev: 42 (/metric-check compares this with the doc; docs/vector-metrics.txt is that revision's text)
 // 14 per-image metrics, each scored 1-5 (5 excellent, 3 the gate, 1 unusable), grouped into the 9 criteria; each
 // criterion takes its lowest metric and is weighted by profile. An image passes only when every applicable metric
 // scores 3 or more, the weighted score is 80 or more and no hard-fail rule fires. VM-15 scores the method, not the image.
@@ -120,6 +120,7 @@ const VM = (() => {
     });
     layers.sort((a, b) => a.iou - b.iou);
     met.iou = { layers, whole: union ? inter / union : 1 };
+    met.labels = { l: lR, w, h, bg: pal.map((q) => !!q.bg) }; // (for BP-4: this render's colors, by the source's palette)
 
     // boundaries at 4× (capped to 4 MP), source upsampled only as a comparison grid; distances in source px
     const k = Math.max(1, Math.min(4, Math.sqrt(4e6 / n))), W = Math.round(w * k), H = Math.round(h * k);
@@ -286,5 +287,36 @@ const VM = (() => {
     return { rows, crit, total, verdict, floor, hardFails };
   }
 
-  return { measure, score };
+  /** benchmark parity on one image (BP-1 to BP-5): ours against Vectorizer.AI's output of the same image and mode.
+   *  s, x, run: our score, measurement and { ms, segments, bytes }; S, X, RUN: the same for Vectorizer.AI.
+   *  The set-level verdict (Ahead, At parity, Behind) needs a test set, so it isn't given here. */
+  function parity(s, x, run, S, X, RUN) {
+    const gap = s.total - S.total; // BP-1
+    const result = gap >= 2 ? "win" : gap <= -2 ? "loss" : "tie"; // BP-3
+    const theirs = new Map(S.rows.map((r) => [r.id, r]));
+    const gaps = s.rows // BP-2: per metric, where both were scored
+      .filter((r) => r.crit && r.score != null && theirs.get(r.id)?.score != null)
+      .map((r) => ({ id: r.id, name: r.name, gap: r.score - theirs.get(r.id).score }))
+      .filter((g) => g.gap !== 0);
+    // BP-4 (diagnostic): VM-01 and VM-02's formulas between the two renders, at 1×
+    // shortcut: at the source's size, not 4×; upgrade with a 4× render of both if agreement ever becomes a gate
+    const a = x.labels, b = X.labels, n = a.w * a.h;
+    let inter = 0, union = 0;
+    for (let i = 0; i < n; i++) {
+      const p = a.l[i], q = b.l[i];
+      if (p >= 0 && p === q) inter++;
+      if (p >= 0) union++;
+      if (q >= 0 && q !== p) union++;
+    }
+    const bA = boundary(a.l, a.w, a.h), bB = boundary(b.l, a.w, a.h), dA = distance(bA, a.w, a.h), dB = distance(bB, a.w, a.h);
+    let sum = 0, cnt = 0;
+    for (let i = 0; i < n; i++) {
+      if (bA[i]) (sum += Math.min(dB[i], 50)), cnt++;
+      if (bB[i]) (sum += Math.min(dA[i], 50)), cnt++;
+    }
+    const cost = { segments: run.segments / RUN.segments, bytes: run.bytes / RUN.bytes, time: RUN.ms ? run.ms / RUN.ms : null }; // BP-5
+    return { gap, result, gaps, agree: { iou: union ? inter / union : 1, dev: cnt ? sum / cnt : 0 }, cost };
+  }
+
+  return { measure, score, parity };
 })();
