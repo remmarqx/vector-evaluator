@@ -23,7 +23,7 @@
     <span class="chip file-chip" id="file-chip"><i class="dot"></i><span id="file-text">No image yet</span></span>
     <span class="grow"></span>
     <div class="seg" id="standard" role="group" aria-label="Evaluation standard">
-      <button data-standard="std" aria-pressed="false" title="Vectorized Image Evaluation Standard: 9 weighted criteria scored 1–5">Evaluation Standard</button>
+      <button data-standard="ai" aria-pressed="false" title="Vector Metrics with the AI-assisted review (rev 68): the metrics decide, the AI can only flag or lower a result">AI Assisted</button>
       <button data-standard="vm" aria-pressed="true" title="Vector Metrics: 14 checks scored 1–5, grouped into 9 weighted criteria">Vector Metrics</button>
     </div>
     <button class="btn small" id="details" aria-pressed="false" title="Dock the scoring details under every result to just the score, or show them all">Show all details</button>
@@ -47,7 +47,7 @@
         <button class="btn small" id="compare" aria-pressed="false" title="Show the original in every canvas until clicked again (or hold Space for a quick peek)">Compare Original</button>
       </div>
       <div class="ref">
-        <div class="ref-img" id="original"><p class="muted">Import an image to start.</p></div>
+        <div class="stage ref-stage"><div class="frame"><div class="art" id="original"><p class="muted">Import an image to start.</p></div></div></div>
         <dl class="facts">
           <div><dt>Dimensions</dt><dd class="mono" id="f-dim">—</dd></div>
           <div><dt>File size</dt><dd class="mono" id="f-size">—</dd></div>
@@ -69,6 +69,14 @@
         <div class="seg" id="profile" role="group" aria-label="Scoring profile">
           <button data-profile="logo" aria-pressed="true">Logo</button>
           <button data-profile="text" aria-pressed="false">Text-heavy</button>
+        </div>
+      </div>
+
+      <div class="side-head">
+        <h2 class="label" title="Vector Metrics: no metric can tell a blown-up favicon (should come out smooth) from pixel art (should keep its squares)">Intent</h2>
+        <div class="seg" id="intent" role="group" aria-label="Intent">
+          <button data-intent="smooth" aria-pressed="true" title="Rebuild clean geometry: stair-steps fail VM-04">Smooth</button>
+          <button data-intent="pixel" aria-pressed="false" title="Keep the square pixels: VM-04 is N/A">Pixel grid</button>
         </div>
       </div>
 

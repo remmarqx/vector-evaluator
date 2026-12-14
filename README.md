@@ -5,8 +5,9 @@ the original, then each vectorizer's result with the background **removed** and 
 
 | Vectorizer | Status |
 |---|---|
+| Vectorizer.AI | working: the API, through `serve.py` (the benchmark) |
 | Apex DTP | working: `vendor/apex/` |
-| Vexel v4-r1 | placeholder |
+| Vexel v4-r1 | working: a running Vexel server, through `serve.py` |
 | Vexel v5 | placeholder |
 
 ## Run it
@@ -30,6 +31,9 @@ decoding and resizing differ a little between browsers, which changes the traced
 - **Background preserved:** traced with no eraser, so the background is traced as one of the colors.
 
 ## Evaluation
+
+The page no longer shows this standard: its button is now **AI Assisted** (below). `eval.js` still makes these
+measurements, which Vector Metrics builds on.
 
 Right after each trace, `eval.js` scores the result against the original image, per the
 [Vectorized Image Evaluation Standard](https://claude.ai/artifact/XC3wafUwuxE3DK9zMJYMKN) (revision of 2026-12-02): each
@@ -64,26 +68,77 @@ own shapes instead of tracing a picture).
 ## Vector Metrics
 
 The **Vector Metrics** toggle in the top bar re-scores the same results against
-[Vector Metrics](https://claude.ai/artifact/PYiAmvPHN5qh4g7kNuPHCH) rev 42 (`vm.js`): 14 metrics scored 1–5, each
+[Vector Metrics](https://claude.ai/artifact/PYiAmvPHN5qh4g7kNuPHCH) rev 68 (`vm.js`): 14 metrics scored 1–5, each
 criterion taking its lowest metric, weighted by the Logo / Text-heavy profile. An image passes only when every metric
 scores 3 or more, the weighted score is 80 or more and no hard fail fires (90+ Pass, 80+ Pass with notes, under 80
 Conditional). VM-15 scores the method and isn't in the image score. VM-14 compares with Vectorizer.AI's output in the
-same mode. Measured on first view, then cached.
+same mode. VM-09 also reads the path data itself: subpaths left open, crossing themselves or with a zero-length segment
+or handle (0 is a 5, up to 1 per 50 paths meets the gate, a provisional limit). The sidebar's **Intent** switch says
+what a clean vector of this image looks like: Smooth (default; stair-steps fail VM-04) or Pixel grid (keep the square
+pixels; VM-04 is N/A). Measured on first view, then cached.
+
+Results are compared with the **attainable reference**, the closest image a vector can be expected to reach, made from
+the upload by the doc's fixed recipe (v1 in `vm.js`): a 3 px median, specks under 9 px merged into their surroundings,
+colors 2 px or more from an edge snapped to the nearest main color within ΔE2000 6, alpha cut at 50%. A 1 px band along
+edges and texture (blocking, grain, fine screening) are don't-care zones, left out of VM-01, VM-02 and VM-06. VM-04 and
+VM-11 use the reference too; hard fails and VM-13 use the raw upload. The app has no ground-truth SVGs, which the doc
+would use first. Shortcut: texture is found as unsnapped pixels whose 3×3 neighbourhood varies, not a block or frequency
+test.
 
 Vectorizer.AI is the benchmark. Under every other engine the page shows **benchmark parity** against Vectorizer.AI's
-output of the same image and mode: BP-1 score gap, BP-3 win (+2 or more), tie or loss (−2 or less), BP-2 the metrics
+output of the same image and mode: BP-1 score gap (both scores with VM-14 left out, since Vectorizer.AI's file is its
+reference; cost is in BP-5), BP-3 win (+2 or more), tie or loss (−2 or less), BP-2 the metrics
 where it's behind or ahead, BP-4 how closely the two drawings agree (diagnostic only, measured at 1×), BP-5 segments,
 size and time as ratios. The doc's set-level verdict (Ahead, At parity, Behind) needs a whole test set, so the page
 doesn't give it.
 
 Not measured (N/A, weight shared out): VM-03 corners, VM-10 thin features, VM-12 text (OCR), the reviewer's visual
 check. Partly measured: VM-04 (no wobble or false circles), VM-08 (no halo), VM-09 (no sub-pixel gaps), VM-11 (no
-slivers). Departures from the doc: the browser renders (not librsvg); edges are the boundaries between dominant colors at
+slivers). The doc's AI-assisted review is the AI Assisted page (below). Not applied: the damaged ground-truth copies, recipe check and per-area reference-error flags need the test set;
+its pre-median corner and stroke detection feeds VM-03 and VM-10, both N/A here; keeping specks inside OCR character
+boxes needs OCR. Departures from the doc: the browser renders (not librsvg); edges are the boundaries between dominant colors at
 up to 4× (capped at 4 MP), not Canny; gradient areas are left to VM-07; anti-aliased edge blends don't count as dominant
 colors; a 4 or 2 is halfway between the doc's 5, 3 and 1 lines.
 
+In plain words: [docs/vector-metrics-in-the-app.md](docs/vector-metrics-in-the-app.md) (the rules and how the app
+uses them) and [docs/metrics-history.md](docs/metrics-history.md) (how we got here).
+
 **`/metric-check`** (in Claude Code, in this folder) reads the doc again and compares it with `docs/vector-metrics.txt`,
 the revision the app uses. Same: it says so and changes nothing. Different: it lists the changes and updates the app.
+
+## AI Assisted
+
+The **AI Assisted** button shows the same Vector Metrics scores plus the doc's AI-assisted review (rev 68), as a separate
+lane under each verdict. Both of its checks are free: no API key and no API charges. The metrics still decide: the
+checks can lower a result to *Flagged for review*, never raise one, and a Fail stays a Fail. Until they're calibrated
+against people's blind ratings on the 47-image set, they're advisory only.
+
+**Text check (VM-12), automatic.** Tesseract, a free text reader, reads the original and each output on this computer
+(`/api/ocr`, nothing leaves the machine). Only words of 2+ letters or digits read with confidence count, since a logo's
+shapes can look like letters. If the original has text and the output's words differ, the output is flagged. Script and
+stylized lettering may be misread: that's why it flags rather than fails, until it's tested on the 47 images.
+
+**Claude review, on a click.** **Review with Claude** runs Claude Code on this computer, signed in with your Claude
+plan: it counts toward the plan's usage limits, with no API charges. `serve.py` (`ai_review.py`) removes any API-key
+variable (`ANTHROPIC_API_KEY` and the like) before starting it, so it can't bill an API account. Claude gets the
+original and every output shown so far, drawn at up to 768 px, unlabeled and shuffled (Vectorizer.AI's included), as
+files it may only read; it runs twice at once, the second time in reverse order. For each output it returns a 1-5
+rating and the six rubric scores (smudges, stray shapes, color bleed, jagged edges, broken borders, professionally
+drawn), its rank, "same logo?", the text it reads and a plain-language reason. It flags an output rated under 3, one that
+may not be the same logo, or one whose two passes differ by more than 1 point. Results are cached in `.cache/`, so the
+same images again use nothing. The model (`claude-opus-5-5`) and the prompt (`ai-review-2`) are pinned in
+`ai_review.py`; changing either means a re-baseline (bump `PROMPT_VERSION`).
+
+Setup, once per computer (the start scripts say if either is missing; the app runs without them):
+- Tesseract. Mac: `brew install tesseract`. Windows: the installer from github.com/UB-Mannheim/tesseract/wiki, with
+  *Add to PATH* ticked.
+- Claude Code. Mac: `curl -fsSL https://claude.ai/install.sh | bash`. Windows (PowerShell): `irm https://claude.ai/install.ps1 | iex`.
+  Then run `claude` once and sign in with your Claude account (a Pro, Max, Team or Enterprise plan). If your company's
+  plan has paid extra usage turned on, going past the limits could cost money: check with whoever manages it.
+
+The sports marks are trademarks and image 47 is third-party: the Claude review sends pictures to Anthropic, so get the
+project owner's approval before reviewing them (the text check stays on this computer). Not done yet: triage of
+reference-error flags (needs the test set). `python3 ai_review.py` runs its self-check (no Claude calls).
 
 ## Vectorizer.AI
 
@@ -101,6 +156,26 @@ VECTORIZER_AI_KEY="Basic ..."
 One call serves both panels. The API has no background option, so **Background removed** is the same SVG without its
 largest shape touching all four borders, the rule Vector Metrics sets for the benchmark. Vector Metrics doesn't
 re-run it for VM-15 (that would cost another credit).
+
+## Vexel v4-r1
+
+Shown after Apex DTP. `serve.py` sends the image to Vexel with `tracer=vexel` and `upscale=v4-r1`, as Vexel's own
+comparison page runs it: the v4-r1 model enlarges the image, then Vexel traces it.
+
+**Vexel starts with the app.** `start.command` (Windows: `start.bat`) starts Vexel from the `vexel` folder next to this
+one if it isn't already running, and stops it again when you close the app's window. Its output goes to
+`.cache/vexel.log`. It runs Vexel as already built (`npm run start:prod`), so nothing in the vexel folder is changed. Vexel needs
+Node.js, its `npm ci` and `npm run build`, its `.env` and `dl/train/vexel_sr_v4.onnx` (see Vexel's README);
+if anything is missing, the app's window says what, and the Vexel panels show an error. A Vexel you started yourself is
+used as it is and left running. Set `VEXEL_DIR` if the folder is elsewhere.
+
+Vexel listens on http://127.0.0.1:3000; set `VEXEL_URL` before starting `serve.py` if it's elsewhere. On a CPU the model
+takes **several minutes per new image**, so the panels fill in last; `serve.py` caches each result in `.cache/`, so
+importing the same image again is instant. Delete `.cache/` after changing Vexel to trace again. Vexel works on one
+image at a time: importing several new images in a row queues them all there (the page shows only the latest).
+
+One SVG serves both panels: **Background removed** drops its largest shape touching all four borders, the same rule as
+Vectorizer.AI's. Vector Metrics doesn't re-run it for VM-15.
 
 ## Test images
 

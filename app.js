@@ -42,7 +42,8 @@ const ENGINES = [
   { id: "vectorizer-ai", name: "Vectorizer.AI", sub: "the benchmark · API, as Vexel calls it · max 8 colors · 1 credit per new image", run: VectorizerAI, ownFrame: true, again: false,
     subs: { removed: "largest shape touching all four borders removed", preserved: "as the API returns it" } },
   { id: "apex", name: "Apex DTP", sub: "Builder flow · colors: auto", run: Apex },
-  { id: "vexel-v4r1", name: "Vexel v4-r1", sub: "vectorizer not connected" },
+  { id: "vexel-v4r1", name: "Vexel v4-r1", sub: "Vexel's tracer on the v4-r1 model's enlargement · local Vexel server · minutes per new image on a CPU", run: VexelV4, ownFrame: true, again: false,
+    subs: { removed: "largest shape touching all four borders removed", preserved: "as Vexel returns it" } },
   { id: "vexel-v5", name: "Vexel v5", sub: "vectorizer not connected" },
 ];
 const MODES = [
@@ -53,7 +54,7 @@ const MODES = [
 const ICON_WIPE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v14M5 4 2 8l3 4M11 4l3 4-3 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_DL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2 12v2h12v-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-const state = { name: "", img: null, url: null, results: {}, src: null, bg: null, profile: "logo", standard: "vm" };
+const state = { gen: 0, name: "", img: null, url: null, results: {}, src: null, bg: null, profile: "logo", intent: "smooth", standard: "vm" };
 
 // ---------------------------------------------------------------- the page
 $("engines").innerHTML = ENGINES.map(
@@ -63,10 +64,10 @@ $("engines").innerHTML = ENGINES.map(
     <div class="panels">${MODES.map(
       (m) => `<figure class="panel" id="${e.id}-${m.id}">
         <header><b>${m.title}</b>${e.run ? `<span class="sub">${e.subs?.[m.id] ?? m.sub}</span>` : ""}
-          ${e.run ? `<span class="tools"><button class="tool diff-btn" aria-pressed="false" disabled title="Show in red where it differs from the original (ΔE > 10)">Diff</button><button class="tool wipe" aria-pressed="false" disabled title="Drag across to compare with the original">${ICON_WIPE}Wipe</button><button class="tool dl" disabled title="Download this SVG" aria-label="Download SVG">${ICON_DL}</button></span>` : ""}</header>
+          ${e.run ? `<span class="tools"><button class="tool diff-btn" aria-pressed="false" disabled title="Difference map: where and how it differs from the original">Diff</button><button class="tool wipe" aria-pressed="false" disabled title="Drag across to compare with the original">${ICON_WIPE}Wipe</button><button class="tool dl" disabled title="Download this SVG" aria-label="Download SVG">${ICON_DL}</button></span>` : ""}</header>
         <div class="stage"><div class="frame"><div class="art">${
           e.run ? '<p class="muted">Import an image to start.</p>' : `<div class="empty"><b>${e.name} not connected yet</b><span>Its vectorizer will run here</span></div>`
-        }</div><img class="diff" alt=""><img class="peek" alt=""><div class="wipe-line"></div></div></div>
+        }</div><img class="diff" alt=""><img class="spot" alt=""><img class="peek" alt=""><div class="wipe-line"></div></div></div><div class="diff-key"></div><div class="spot-key" role="status"></div>
         <footer><span class="colors">${e.run ? "" : '<span class="muted">Awaiting vectorization run</span>'}</span><span class="stats mono">— ms · — KB</span></footer>
         ${e.run ? '<section class="eval" hidden></section>' : ""}
       </figure>`,
@@ -88,33 +89,111 @@ function swatches(layers) {
 async function show(engine, mode, frame) {
   const id = `${engine.id}-${mode.id}`;
   const panel = $(id);
-  const t0 = performance.now();
+  const t0 = performance.now(), gen = state.gen;
   try {
     let v = await engine.run[mode.id](state.img);
-    let ms = Math.round(performance.now() - t0), cached = false;
-    if (v.v) ({ v, ms, cached } = v); // (an API engine reports its own round trip, and whether it came from the cache)
+    if (gen !== state.gen) return null; // (a slow engine's result for an image since replaced)
+    let ms = Math.round(performance.now() - t0), cached = false, hit = false;
+    if (v.v) ({ v, ms, cached, hit } = v); // (an API engine reports its own round trip, and whether it came from the cache)
     if (engine.ownFrame) frame = { w: v.w, h: v.h };
     if (!v.layers.length) throw new Error("Nothing traced: the image looks empty (or all background).");
-    const paths = v.layers.map((L) => `<path d="${esc(L.d)}" fill="${esc(L.hex)}"${L.rule ? ` fill-rule="${esc(L.rule)}"` : ""}/>`).join("");
+    const paths = v.layers.map((L) => `<path d="${esc(L.d)}" fill="${esc(L.hex)}"${L.rule ? ` fill-rule="${esc(L.rule)}"` : ""}${L.stroke ? ` stroke="${esc(L.hex)}" stroke-width="${L.stroke}"` : ""}/>`).join("");
     // Apex's own SVG (cropped to the art), downloaded as is; shown in the original's frame so it lines up with it
     const own = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${v.w} ${v.h}">${paths}</svg>`;
     const [cx, cy] = v.crop || [0, 0];
     panel.querySelector(".art").innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-cx} ${-cy} ${frame.w} ${frame.h}">${paths}</svg>`;
     panel.querySelector(".colors").innerHTML = `${v.layers.length} color${v.layers.length > 1 ? "s" : ""} ${swatches(v.layers)}`;
     panel.querySelector(".stats").textContent =
-      `${ms} ms · ${(own.length / 1024).toFixed(1)} KB` + (v.background ? ` · bg ${v.background}` : "");
+      `${ms < 10000 ? `${ms} ms` : `${(ms / 1000).toFixed(0)} s`}${hit ? " (cached)" : ""} · ${(own.length / 1024).toFixed(1)} KB` + (v.background ? ` · bg ${v.background}` : "");
     panel.querySelector(".stage").classList.add("has-art");
     panel.querySelectorAll(".tool").forEach((b) => (b.disabled = false));
     state.results[id] = { svg: own, v, frame, ms, cached, mode: mode.id, again: engine.again === false ? null : () => engine.run[mode.id](state.img) };
     return v;
   } catch (e) {
-    panel.querySelector(".art").innerHTML = `<p class="error">${esc(e.message)}</p>`;
+    if (gen === state.gen) panel.querySelector(".art").innerHTML = `<p class="error">${esc(e.message)}</p>`;
     return null;
   }
 }
 
 // ---------------------------------------------------------------- evaluation (eval.js, the standard)
 const VERDICT = { Pass: "pass", "Pass with notes": "notes", Conditional: "cond", Fail: "fail" };
+
+/** the difference map's key: each kind of difference, its color and how much of the picture it covers */
+const DIFF_KINDS = [
+  ["missing", "Missing", "in the original, left out of the vector"],
+  ["extra", "Extra", "added by the vector: specks, blobs, filled-in holes"],
+  ["color", "Wrong color", "the shape is there, its color is off"],
+  ["edge", "Edge", "an outline a pixel or so off: usually minor"],
+];
+const diffKey = (d) => d.pct < 0.05 ? '<span class="dk">No visible difference</span>' :
+  DIFF_KINDS.map(([k, name, what]) => `<span class="dk" title="${what}"><i class="sw dk-${k}"></i>${name} ${d.parts[k] < 0.05 && d.parts[k] > 0 ? "<0.1" : d.parts[k].toFixed(1)}%</span>`).join("");
+
+// ---------------------------------------------------------------- the metric spotlight: a row's "Where?" on the picture
+const spotBtn = (metric) => `<button class="spot-btn" type="button" data-spot="${metric}" aria-pressed="false" title="Show where on the picture this went wrong">Where?</button>`;
+const hasSpots = (sp) => !!sp && ((sp.pts && sp.pts.length > 0) || (!!sp.mask && sp.mask.some((v) => v)));
+function clearSpot(panel) {
+  panel.classList.remove("spotting");
+  panel.querySelector(".spot")?.removeAttribute("src");
+  const k = panel.querySelector(".spot-key");
+  if (k) k.textContent = "";
+  panel.querySelectorAll(".spot-btn").forEach((b) => b.setAttribute("aria-pressed", "false"));
+}
+/** the picture darkened except where the metric went wrong (bright pink), with rings around small spots so they're findable */
+function spotImage(sp, w, h) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d"), img = g.createImageData(w, h), d = img.data, big = Math.max(w, h);
+  // thicken the mask a little so a 1 px line shows at 100%
+  const R = Math.max(1, Math.round(big / 500)), m = new Uint8Array(w * h), m2 = new Uint8Array(w * h);
+  let count = 0;
+  if (sp.mask) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (sp.mask[y * w + x]) for (let k = Math.max(0, x - R); k <= Math.min(w - 1, x + R); k++) m[y * w + k] = 1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (m[y * w + x]) for (let k = Math.max(0, y - R); k <= Math.min(h - 1, y + R); k++) m2[k * w + x] = 1;
+    count = sp.mask.reduce((t, v) => t + v, 0);
+  }
+  for (let i = 0; i < w * h; i++) d.set(m2[i] ? [255, 0, 110, 235] : [12, 12, 16, 150], 4 * i);
+  g.putImageData(img, 0, 0);
+  // rings: every point, and every small cluster of the mask (on a coarse grid)
+  const rings = (sp.pts || []).map(([x, y]) => [x, y, 0]);
+  if (sp.mask) {
+    const cell = Math.max(4, Math.ceil(big / 50)), gw = Math.ceil(w / cell), gh = Math.ceil(h / cell), grid = new Uint8Array(gw * gh);
+    for (let i = 0; i < w * h; i++) if (sp.mask[i]) grid[((i / w / cell) | 0) * gw + (((i % w) / cell) | 0)] = 1;
+    const seen = new Uint8Array(gw * gh);
+    for (let s0 = 0; s0 < grid.length; s0++) {
+      if (!grid[s0] || seen[s0]) continue;
+      let x0 = gw, y0 = gh, x1 = 0, y1 = 0;
+      const st = [s0];
+      seen[s0] = 1;
+      while (st.length) {
+        const j = st.pop(), x = j % gw, y = (j / gw) | 0;
+        (x0 = Math.min(x0, x)), (x1 = Math.max(x1, x)), (y0 = Math.min(y0, y)), (y1 = Math.max(y1, y));
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, yy = y + dy, k = yy * gw + xx;
+          if (xx >= 0 && yy >= 0 && xx < gw && yy < gh && grid[k] && !seen[k]) (seen[k] = 1), st.push(k);
+        }
+      }
+      // (a big region is plain to see already: rings only for the small ones)
+      if (x1 - x0 <= 2 && y1 - y0 <= 2) rings.push([((x0 + x1 + 1) / 2) * cell, ((y0 + y1 + 1) / 2) * cell, ((Math.max(x1 - x0, y1 - y0) + 1) * cell) / 2]);
+    }
+  }
+  g.strokeStyle = "#ff006e";
+  g.lineWidth = Math.max(2, big / 250);
+  rings.slice(0, 200).forEach(([x, y, r]) => { g.beginPath(); g.arc(x, y, Math.max(r * 1.3, big / 40), 0, 2 * Math.PI); g.stroke(); });
+  return { url: c.toDataURL(), count, rings: rings.length };
+}
+function showSpot(panel, id, metric) {
+  const r = state.results[id], sp = r.vm.spots.by[metric], row = r.vmRows.find((x) => x.id === metric);
+  const { url, count, rings } = spotImage(sp, r.vm.spots.w, r.vm.spots.h);
+  panel.querySelector(".spot").src = url;
+  panel.classList.add("spotting");
+  panel.querySelectorAll(".spot-btn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.spot === metric)));
+  const share = count / (r.vm.spots.w * r.vm.spots.h);
+  const where = [share >= 0.0001 ? `${(share * 100).toFixed(share < 0.01 ? 2 : 1)}% of the picture` : "", rings ? `${rings} small spot${rings === 1 ? "" : "s"} circled` : ""].filter(Boolean).join(", ");
+  panel.querySelector(".spot-key").innerHTML =
+    `<span><b>Where:</b> ${esc(metric)} ${esc(row.name)}, in pink${where ? ` (${esc(where)})` : ""}.</span> <span class="muted">${esc(SEE[metric] || "")}</span> ` +
+    `<button class="btn small spot-off" type="button">Clear</button>`;
+}
 
 async function evaluate(id, mode) {
   const r = state.results[id];
@@ -125,6 +204,7 @@ async function evaluate(id, mode) {
   try {
     r.m = await Eval.measure(state.src, { v: r.v, own: r.svg, frame: r.frame }, mode, state.bg);
     $(id).querySelector(".diff").src = r.m.diff.url;
+    $(id).querySelector(".diff-key").innerHTML = diffKey(r.m.diff);
     await renderEval(id);
   } catch (e) {
     box.innerHTML = `<p class="error">Couldn't evaluate: ${esc(e.message)}</p>`;
@@ -134,37 +214,13 @@ async function evaluate(id, mode) {
 function renderEval(id) {
   const r = state.results[id];
   if (!r || !r.m) return;
-  if (state.standard === "vm") return renderVM(id);
-  const s = Eval.score(r.m, state.profile);
-  const cls = VERDICT[s.verdict];
-  const dots = (n) => "●".repeat(n) + "○".repeat(5 - n);
-  const notes = [
-    ...s.hardFails.map((h) => `<li class="hard">Hard fail: ${esc(h)}</li>`),
-    ...(s.floor ? ['<li class="hard">A criterion scores below 3: fails regardless of total.</li>'] : []),
-  ].join("");
-  $(id).querySelector(".eval").innerHTML =
-    `<div class="eval-head"><span class="total ${cls}">${s.total}</span><div>` +
-    `<span class="verdict ${cls}">${s.verdict}</span>${INFO_BTN}` +
-    `<div class="muted small">${state.profile === "text" ? "Text-heavy" : "Logo / brand"} weights · vs the original at ` +
-    `${state.src.w} × ${state.src.h} px · ${r.m.diff.pct.toFixed(1)}% of pixels off by ΔE > 10</div></div>${DETAILS_BTN}</div>${explain(s, false)}<div class="eval-body">` +
-    (notes ? `<ul class="notes">${notes}</ul>` : "") +
-    `<table class="crit"><thead><tr><th>Criterion</th><th>Measured</th><th>Score</th><th class="num">Weight</th></tr></thead><tbody>` +
-    s.rows
-      .map(
-        (c) =>
-          `<tr class="${c.score == null ? "na" : c.score < 3 ? "low" : c.score < 4 ? "warn" : ""}">` +
-          `<td>${c.name}</td><td>${esc(c.value)}${c.limit ? `<div class="muted small">${esc(c.limit)}</div>` : ""}</td>` +
-          `<td class="dots" title="${c.score == null ? "N/A" : c.score + " of 5"}">${c.score == null ? "N/A" : dots(c.score)}</td>` +
-          `<td class="num mono">${c.score == null ? "—" : Math.round(c.share) + "%"}</td></tr>`,
-      )
-      .join("") +
-    "</tbody></table></div>";
-  syncDetails();
+  return renderVM(id).then(() => state.standard === "ai" && state.results[id] === r && renderAI(id));
 }
 
 // ---------------------------------------------------------------- Vector Metrics (vm.js), the other page
 async function renderVM(id) {
   const r = state.results[id];
+  clearSpot($(id));
   const box = $(id).querySelector(".eval");
   // Vectorizer.AI's output in the same mode is the benchmark (VM-14's reference, BP-1 to BP-5); not for itself
   const vzId = `vectorizer-ai-${r.mode}`, vz = id !== vzId && state.results[vzId];
@@ -178,12 +234,14 @@ async function renderVM(id) {
       return;
     }
     if (vz && vz.m) await vmOf(vzId).catch(() => null); // (its own panel says what went wrong)
-    if (state.results[id] !== r || state.standard !== "vm") return; // (a new image, or switched back, meanwhile)
+    if (state.results[id] !== r) return; // (a new image meanwhile)
   }
   const size = (x) => new Blob([x.svg]).size;
   const ref = vz && vz.m ? { segments: vz.m.noise.nodes, bytes: size(vz) } : null;
-  const s = VM.score(r.m, r.vm, state.profile, ref);
-  const S = vz && vz.vm ? VM.score(vz.m, vz.vm, state.profile, null) : null;
+  const s = VM.score(r.m, r.vm, state.profile, ref, state.intent);
+  r.vmRows = s.rows;
+  r.vmVerdict = s.verdict; // (the AI Assisted page starts from it)
+  const S = vz && vz.vm ? VM.score(vz.m, vz.vm, state.profile, null, state.intent) : null;
   const bp = S && VM.parity(s, r.vm, { ms: r.ms, segments: r.m.noise.nodes, bytes: size(r) }, S, vz.vm, { ms: vz.cached ? null : vz.ms, segments: vz.m.noise.nodes, bytes: size(vz) });
   const cls = VERDICT[s.verdict];
   const dots = (n) => "●".repeat(n) + "○".repeat(5 - n);
@@ -195,11 +253,12 @@ async function renderVM(id) {
   box.innerHTML =
     `<div class="eval-head"><span class="total ${cls}">${s.total}</span><div>` +
     `<span class="verdict ${cls}">${s.verdict}</span>${INFO_BTN}` +
-    `<div class="muted small">Vector Metrics · ${state.profile === "text" ? "Text-heavy" : "Logo / brand"} weights, each criterion its lowest metric · vs the original at ` +
-    `${state.src.w} × ${state.src.h} px · ${r.m.diff.pct.toFixed(1)}% of pixels off by ΔE > 10</div>` +
-    (bp ? `<div class="bench ${bp.result}">vs Vectorizer.AI: <b>${bp.gap > 0 ? "+" : ""}${bp.gap}</b> (${S.total}), a ${bp.result}</div>`
+    `<div class="muted small">Vector Metrics · ${state.profile === "text" ? "Text-heavy" : "Logo / brand"} weights, each criterion its lowest metric · vs the attainable reference ` +
+    `(recipe v${r.vm.ref.recipe}) of the ${state.src.w} × ${state.src.h} px original` +
+    (r.vm.ref.texture >= 0.001 ? `, ${(r.vm.ref.texture * 100).toFixed(1)}% left out as texture` : "") + `</div>` +
+    (bp ? `<div class="bench ${bp.result}">vs Vectorizer.AI: <b>${bp.gap > 0 ? "+" : ""}${bp.gap}</b> (${S.bench}, VM-14 left out), a ${bp.result}</div>`
       : id === vzId ? '<div class="bench">The benchmark the other engines are compared with</div>' : "") +
-    `</div>${DETAILS_BTN}</div>${explain(s, true, bp)}<div class="eval-body">` +
+    `</div>${DETAILS_BTN}</div>${explain(s, true, bp, (m) => hasSpots(r.vm.spots.by[m]))}<div class="eval-body">` +
     (notes ? `<ul class="notes">${notes}</ul>` : "") +
     (bp ? benchTable(bp, S) : "") +
     `<table class="crit"><thead><tr><th>Criterion</th><th>Measured</th><th>Score</th><th class="num">Weight</th></tr></thead><tbody>` +
@@ -207,7 +266,8 @@ async function renderVM(id) {
       .map(
         (c) =>
           `<tr class="${c.score == null ? "na" : c.score < 3 ? "low" : c.score < 4 ? "warn" : ""}">` +
-          `<td>${c.id} ${c.name}<div class="muted small">${c.crit ? esc(CN[c.crit]) : "Method level"}</div></td>` +
+          `<td>${c.id} ${c.name}<div class="muted small">${c.crit ? esc(CN[c.crit]) : "Method level"}</div>` +
+          (c.score != null && c.score < 5 && hasSpots(r.vm.spots.by[c.id]) ? spotBtn(c.id) : "") + `</td>` +
           `<td>${esc(c.value)}<div class="muted small">${esc(c.limit)}</div></td>` +
           `<td class="dots" title="${c.score == null ? "N/A" : c.score + " of 5"}">${c.score == null ? "N/A" : dots(c.score)}</td>` +
           `<td class="num mono" title="${c.share != null ? "Sets its criterion's score" : c.crit && c.score != null ? "Its criterion takes a lower metric" : ""}">${c.share != null ? Math.round(c.share) + "%" : "—"}</td></tr>`,
@@ -216,6 +276,137 @@ async function renderVM(id) {
     "</tbody></table></div>";
   syncDetails();
 }
+
+// ---------------------------------------------------------------- AI Assisted: Vector Metrics plus two free AI checks
+// Vector Metrics rev 68, AI-assisted review: advisory, a separate lane. It can flag or lower a result, never raise it
+// or override a gate or hard fail. Both checks are free: Tesseract reads text on this computer (automatic), and the
+// Claude review runs Claude Code on the user's Claude plan (on a click: it counts toward the plan's usage limits).
+const AI_MAX = 768; // (px, the longer side of each picture Claude sees)
+const OCR_MAX = 2000; // (px: Tesseract reads small text better from a bigger picture)
+const ENGINE_OF = (id) => ENGINES.find((e) => id.startsWith(e.id + "-"));
+function fit(max) {
+  const k = Math.min(1, max / Math.max(state.src.w, state.src.h));
+  return [Math.max(1, Math.round(state.src.w * k)), Math.max(1, Math.round(state.src.h * k))];
+}
+async function paint(draw, [w, h]) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  await draw(c.getContext("2d"), w, h);
+  return c;
+}
+const drawSvg = (svg) => (g, w, h) => new Promise((ok, no) => {
+  const im = new Image(), url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  im.onload = () => { g.drawImage(im, 0, 0, w, h); URL.revokeObjectURL(url); ok(); };
+  im.onerror = () => { URL.revokeObjectURL(url); no(new Error("couldn't draw an output")); };
+  im.src = url;
+});
+const drawOriginal = (g, w, h) => g.drawImage(state.img, 0, 0, w, h);
+const b64 = (c) => c.toDataURL("image/png").split(",")[1];
+const aiIds = () => Object.keys(state.results).filter((id) => state.results[id].m);
+
+/** Tesseract's words for the original ("orig") or one output, read once per image -> Promise<[word]> */
+function ocrWords(key) {
+  const o = (state.ocr ||= {});
+  return (o[key] ||= (async () => {
+    const size = fit(OCR_MAX);
+    const c = await paint(key === "orig" ? drawOriginal : drawSvg(state.results[key].m.raw.svgAt(...size)), size);
+    const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
+    const res = await fetch("/api/ocr", { method: "POST", headers: { "Content-Type": "image/png" }, body: blob });
+    const data = await res.json().catch(() => ({ error: `The server answered ${res.status}` }));
+    if (!res.ok) throw new Error(data.error || `The server answered ${res.status}`);
+    return data.words;
+  })());
+}
+const textKey = (words) => words.map((w) => w.toUpperCase().replace(/[^0-9A-Z]/g, "")).sort().join(" ");
+/** the free text check (VM-12): the output's words vs the original's -> { orig, out, differs } or { error } */
+async function textCheck(id) {
+  try {
+    const [orig, out] = await Promise.all([ocrWords("orig"), ocrWords(id)]);
+    return { orig: orig.join(" "), out: out.join(" "), differs: orig.length > 0 && textKey(orig) !== textKey(out) };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+async function runAI() {
+  const gen = state.gen, ids = aiIds();
+  state.ai = { status: "running", ids };
+  ids.forEach(renderEval);
+  try {
+    const size = fit(AI_MAX), outputs = {};
+    const original = b64(await paint(drawOriginal, size));
+    for (const id of ids) outputs[id] = b64(await paint(drawSvg(state.results[id].m.raw.svgAt(...size)), size));
+    const res = await fetch("/api/ai-review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ original, outputs }) });
+    const data = await res.json().catch(() => ({ error: `The server answered ${res.status}` }));
+    if (!res.ok) throw new Error(data.error || `The server answered ${res.status}`);
+    if (gen === state.gen) state.ai = { status: "done", ids, data, cached: res.headers.get("X-Cache") === "hit" };
+  } catch (e) {
+    if (gen === state.gen) state.ai = { status: "error", ids, error: e.message };
+  }
+  if (gen === state.gen) Object.keys(state.results).forEach(renderEval);
+}
+
+/** the metrics' verdict, lowered by the AI checks' flags (never raised) -> { verdict, flags } */
+function withAI(verdict, a, t) {
+  const flags = [];
+  if (t.differs) flags.push(`its text reads “${t.out || "nothing"}” where the original reads “${t.orig}”`);
+  if (a && a.rating < 3) flags.push(`Claude rates it ${a.rating} of 5`);
+  if (a && !a.same_logo) flags.push("Claude says it may not read as the same logo");
+  if (a && !a.stable) flags.push(`Claude's two passes disagree (${a.passes.join(" vs ")})`);
+  return { verdict: verdict === "Fail" ? "Fail" : flags.length ? "Flagged for review" : verdict, flags };
+}
+
+async function renderAI(id) {
+  const r = state.results[id], gen = state.gen;
+  const t = await textCheck(id);
+  if (gen !== state.gen || state.results[id] !== r || state.standard !== "ai") return;
+  const box = $(id).querySelector(".eval"), head = box.querySelector(".eval-head");
+  if (!head) return; // (Vector Metrics couldn't score it: nothing to assist)
+  const ai = state.ai, n = aiIds().length;
+  const a = ai?.status === "done" && ai.data.results[id] && !ai.data.results[id].error ? ai.data.results[id] : null;
+  const v = withAI(r.vmVerdict, a, t), cls = VERDICT[v.verdict] || "cond";
+  const text = t.error ? `<p class="error small">Text check didn't run: ${esc(t.error)}</p>` :
+    !t.orig ? `<p class="small">Text check (VM-12): no text found in the original.</p>` :
+    `<p class="small">Text check (VM-12): the original reads “${esc(t.orig)}”; this output reads “${esc(t.out || "nothing")}” · ` +
+      `<b>${t.differs ? "differs" : "matches"}</b></p>`;
+  let claude;
+  if (!ai) {
+    claude = `<p><b>Claude review not run for this image.</b> It shows Claude the original and the ${n} output${n === 1 ? "" : "s"} ` +
+      `shown so far, unlabeled, twice. It runs Claude Code on this computer with your Claude plan: no API charges, but it counts ` +
+      `toward your plan's usage limits. Wait for every engine to finish first; the same images again are free from the cache.</p>` +
+      `<button class="btn small ai-run" type="button">Review with Claude</button>`;
+  } else if (ai.status === "running") {
+    claude = `<p class="muted">Claude is reviewing ${ai.ids.length} outputs, twice (a minute or two)…</p>`;
+  } else if (ai.status === "error") {
+    claude = `<p class="error">Claude review failed: ${esc(ai.error)}</p><button class="btn small ai-run" type="button">Try again</button>`;
+  } else if (!ai.data.results[id]) {
+    claude = `<p class="muted">This output wasn't ready when Claude reviewed.</p><button class="btn small ai-run" type="button">Review again with all ${n} outputs</button>`;
+  } else if (ai.data.results[id].error) {
+    claude = `<p class="error">${esc(ai.data.results[id].error)}</p>`;
+  } else {
+    const R = { smudges: "Smudges", stray_shapes: "Stray shapes", color_bleed: "Color bleed", jagged_edges: "Jagged edges", broken_borders: "Broken borders", professional: "Professionally drawn" };
+    const eng = ENGINE_OF(id);
+    claude =
+      `<p><b>Claude rates it ${a.rating.toFixed(1)} of 5</b> · ranked ${a.rank == null ? "—" : a.rank.toFixed(1)} of ${ai.data.count}` +
+      ` · ${a.stable ? "both passes agree" : "unstable"} · ${a.same_logo ? "same logo" : "may not be the same logo"}</p>` +
+      `<p>${esc(a.why)}</p>` +
+      `<div class="ai-rubric">${Object.entries(R).map(([k, t]) => `<span class="chip small">${t} ${a.rubric[k].toFixed(1)}</span>`).join("")}</div>` +
+      `<p class="muted small">Seen blind as output ${esc(a.label)} (it was ${esc(eng ? eng.name : id)}) · ${esc(ai.data.model)}, prompt ${esc(ai.data.prompt)}` +
+      `${ai.cached ? " · from the cache" : ""}</p>`;
+  }
+  const html =
+    `<div class="ai-verdict">With AI assistance: <span class="verdict ${cls}">${v.verdict}</span>` +
+    `<span class="muted small"> · Vector Metrics alone: ${esc(r.vmVerdict)}</span></div>` +
+    (v.flags.length ? `<p class="small">${v.verdict === "Fail" ? "Also" : "Lowered because"} ${esc(v.flags.join("; "))}.</p>` : "") +
+    text + claude +
+    `<p class="muted small">Advisory only: not yet calibrated against people's blind ratings, so it doesn't count toward any ranking.</p>`;
+  box.querySelector(".ai-lane")?.remove();
+  head.insertAdjacentHTML("afterend", `<section class="ai-lane" aria-label="AI-assisted review">${html}</section>`);
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest(".ai-run") && state.ai?.status !== "running") runAI();
+});
 
 /** one result's Vector Metrics measurement, made once (both its own panel and the panels that compare with it ask) */
 function vmOf(id) {
@@ -229,7 +420,7 @@ function benchTable(bp, S) {
   const trail = bp.gaps.filter((g) => g.gap < 0), lead = bp.gaps.filter((g) => g.gap > 0);
   const list = (a) => a.map((g) => `${g.id} ${g.name} ${g.gap > 0 ? "+" : ""}${g.gap}`).join(", ");
   const rows = [
-    ["BP-1 Score gap", `${bp.gap > 0 ? "+" : ""}${bp.gap} points (Vectorizer.AI scores ${S.total})`],
+    ["BP-1 Score gap", `${bp.gap > 0 ? "+" : ""}${bp.gap} points (Vectorizer.AI scores ${S.bench}); both scored with VM-14 left out, since Vectorizer.AI is its reference. Cost is in BP-5.`],
     ["BP-3 Result", `${bp.result[0].toUpperCase() + bp.result.slice(1)} (win at +2 or more, loss at −2 or less)`],
     ["BP-2 Metric gaps", trail.length || lead.length ? (trail.length ? `Behind on ${list(trail)}` : "Behind on none") + (lead.length ? `; ahead on ${list(lead)}` : "") : "Same score on every metric"],
     ["BP-4 Agreement", `Shapes overlap ${f(bp.agree.iou, 3)}, edges ${f(bp.agree.dev)} px apart (diagnostic only, never a gate)`],
@@ -255,7 +446,7 @@ const PLAIN_VM = {
   "VM-01": "shapes cover the same areas as the original", "VM-02": "edges sit where the original's edges are",
   "VM-03": "corners stay sharp", "VM-04": "outlines are smooth, not jagged or rounded off", "VM-05": "the main colors match",
   "VM-06": "colors inside shapes match", "VM-07": "color fades (gradients) look right", "VM-08": "transparent areas are right",
-  "VM-09": "holes (like inside letters) stay open and no gaps show", "VM-10": "thin lines survive", "VM-11": "no stray specks",
+  "VM-09": "holes (like inside letters) stay open, no gaps show and the paths are well formed", "VM-10": "thin lines survive", "VM-11": "no stray specks",
   "VM-12": "text reads the same", "VM-13": "not stretched or cut off", "VM-14": "the file isn't bloated",
 };
 /** a hard-fail message -> plain words (anything unknown passes through as written) */
@@ -269,7 +460,7 @@ const plainFail = (h) =>
   : /^File over 10×/.test(h) ? "The file is more than 10 times bigger than Vectorizer.AI's version of the same image."
   : h;
 /** s: Eval.score's or VM.score's result -> a short, plain explanation (hidden until its ⓘ is clicked) */
-function explain(s, vm, bp = null) {
+function explain(s, vm, bp = null, where = () => false) {
   const crit = vm ? s.crit : s.rows; // (criteria: id, score 1-5 or null, share of the total in %)
   const name = (c) => PLAIN[c.id] || c.name;
   const low = vm
@@ -297,7 +488,7 @@ function explain(s, vm, bp = null) {
     .sort((a, b) => b.pts - a.pts);
   const na = crit.filter((c) => c.score == null).map((c) => name(c).toLowerCase());
   const score =
-    `<p><b>Why ${s.total} out of 100:</b> each area is graded 1 to 5 (5 matches the original, 3 is just acceptable, 1 is unusable) ` +
+    `<p><b>Why ${s.total} out of 100:</b> each area is graded 1 to 5 (5 ${vm ? "matches the best vector this original allows" : "matches the original"}, 3 is just acceptable, 1 is unusable) ` +
     `and counts by how much it matters${vm ? "; an area takes the grade of its worst check" : ""}. ` +
     (lost.length ? "Points lost:</p>" : "Every area got 5 out of 5.</p>") +
     (lost.length
@@ -310,10 +501,60 @@ function explain(s, vm, bp = null) {
     `<p><b>Against Vectorizer.AI</b> (the benchmark, judged against the same original): ` +
     (bp.result === "win" ? `${bp.gap} points better, a win` : bp.result === "loss" ? `${-bp.gap} points worse, a loss` : `within 2 points, a tie`) +
     (behind.length ? `. It does worse on: ${esc(behind.join("; "))}` : ". It does no worse on any check") +
-    `. Being different from Vectorizer.AI isn't marked down; only closeness to the original counts.</p>`;
-  return `<div class="why" hidden>${verdict}${score}${bench}<p class="muted">${rule}</p></div>`;
+    `. Being different from Vectorizer.AI isn't marked down; only closeness to the original counts. File size is left out of this comparison, since Vectorizer.AI's file is what it's measured against.</p>`;
+  const fair = vm ? "<p>A vector is compared with a cleaned-up version of the original, so things no vector should copy, such as JPEG blocks, paper grain, specks and the soft pixels along edges, aren't marked down.</p>" : "";
+  return `<div class="why" hidden>${WHY_SWITCH}<div class="why-simple">${simple(s, vm, bp, where)}</div>` +
+    `<div class="why-tech">${verdict}${score}${fair}${bench}<p class="muted">${rule}</p></div></div>`;
 }
+// ---- the same explanation in everyday words (the default); "Technical" shows the one above
+const WHY_SWITCH = '<div class="why-switch" role="group" aria-label="Explanation style">' +
+  '<button type="button" data-tech="0">Simple</button><button type="button" data-tech="1">Technical</button></div>';
+// what you'd see when an area or a check scores low
+const SEE = {
+  edge: "Edges and small details don't line up with the original.", curve: "Curves and corners lost their shape.",
+  color: "Some colors are off.", structure: "Shapes, holes or gaps came out wrong.", noise: "Stray dots or clutter appear.",
+  type: "Text is harder to read.", alpha: "See-through parts or soft edges are wrong.", thin: "Thin lines or patterns broke up.",
+  aspect: "The picture is stretched or cut off.",
+  "VM-01": "Some shapes are too big, too small or in the wrong place.", "VM-02": "Edges moved away from where they are in the original.",
+  "VM-03": "Sharp corners came out rounded.", "VM-04": "Outlines look wobbly, jagged or blobby.", "VM-05": "Some colors are wrong.",
+  "VM-06": "Colors inside shapes look off.", "VM-07": "Color fades look streaky or wrong.", "VM-08": "See-through parts are wrong.",
+  "VM-09": "Holes (like the inside of an O) got filled in, gaps show between shapes, or paths are broken (open, crossing themselves or with zero-length pieces).", "VM-10": "Thin lines broke up or disappeared.",
+  "VM-11": "Little stray dots appear that aren't in the original.", "VM-12": "Text is harder to read.",
+  "VM-13": "The picture is stretched or cut off.", "VM-14": "The file is much bigger than it needs to be.",
+};
+function simple(s, vm, bp, where) {
+  const head = {
+    Pass: "✅ <b>Ready to use.</b> It looks like the original.",
+    "Pass with notes": "✅ <b>Ready to use,</b> with a few small flaws you may want to look at.",
+    Conditional: "⚠️ <b>Almost there.</b> It needs a quick fix by hand before use.",
+    Fail: "❌ <b>Not ready to use.</b>",
+  }[s.verdict];
+  const seen = new Map(), add = (t, metric) => t && !seen.has(t) && seen.set(t, metric); // (text -> its metric, for Where?)
+  s.hardFails.forEach((h) => add(plainFail(h)));
+  // checks under the minimum first, then the weakest areas
+  s.rows.filter((r) => (vm ? r.crit : true) && r.score != null && r.score < 3).sort((a, b) => a.score - b.score).forEach((r) => add(SEE[r.id], r.id));
+  if (s.verdict !== "Fail") (vm ? s.crit : s.rows).filter((c) => c.score != null && c.score < 5).sort((a, b) => a.score - b.score).forEach((c) => add(SEE[c.id], vm ? s.rows.find((r) => r.crit === c.id && r.decides)?.id : null));
+  const list = [...seen].slice(0, 4);
+  const label = s.verdict === "Fail" || s.verdict === "Conditional" ? "What's wrong:" : "Small things to look at:";
+  const issues = list.length ? `<p>${label}</p><ul>${list.map(([x, metric]) => `<li>${esc(x)}${metric && where(metric) ? ` ${spotBtn(metric)}` : ""}</li>`).join("")}</ul>` : "";
+  const sc = `<p>Score: <b>${s.total} out of 100</b>, for how close it is to the original. 80 or more is a pass, as long as nothing is badly wrong.</p>`;
+  const vs = !bp ? "" : `<p>Compared with Vectorizer.AI: ${bp.result === "win" ? "better" : bp.result === "loss" ? "worse" : "about the same"}.</p>`;
+  return `<p>${head}</p>${issues}${sc}${vs}`;
+}
+const setTech = (on) => {
+  document.body.classList.toggle("why-tech-on", on);
+  document.querySelectorAll(".why-switch button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.tech === "1") === on)));
+  try { localStorage.setItem("whyTech", on ? "1" : "0"); } catch {}
+};
+try { setTech(localStorage.getItem("whyTech") === "1"); } catch {}
 $("engines").addEventListener("click", (e) => {
+  const sb = e.target.closest(".spot-btn, .spot-off");
+  if (sb) {
+    const panel = sb.closest(".panel");
+    return sb.classList.contains("spot-off") || sb.getAttribute("aria-pressed") === "true" ? clearSpot(panel) : showSpot(panel, panel.id, sb.dataset.spot);
+  }
+  const t = e.target.closest(".why-switch button");
+  if (t) return setTech(t.dataset.tech === "1");
   const b = e.target.closest(".info");
   if (!b) return;
   const box = b.closest(".eval");
@@ -337,6 +578,7 @@ function syncDetails() {
     if (b) (b.setAttribute("aria-expanded", String(open)), (b.textContent = open ? "Hide details" : "Details"));
     const why = box.querySelector(".why"), info = box.querySelector(".info");
     if (why) (why.hidden = box.dataset.why !== "1"), info.setAttribute("aria-expanded", String(!why.hidden));
+    box.querySelectorAll(".why-switch button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.tech === "1") === document.body.classList.contains("why-tech-on"))));
   });
 }
 $("details").addEventListener("click", () => {
@@ -357,6 +599,8 @@ async function load(file) {
     $("file-text").textContent = "Use a PNG, JPG, WebP or GIF.";
     return;
   }
+  const gen = ++state.gen; // (results that arrive for an earlier image are dropped)
+  state.ai = state.ocr = null; // (AI checks belong to one image)
   const url = URL.createObjectURL(file);
   const img = new Image();
   img.alt = file.name;
@@ -401,11 +645,13 @@ async function load(file) {
     p.querySelectorAll(".tool").forEach((b) => (b.disabled = true));
     p.querySelector(".eval").hidden = true;
     p.querySelector(".diff").removeAttribute("src");
+    p.querySelector(".diff-key").textContent = "";
+    clearSpot(p);
   }
   document.querySelectorAll(".peek").forEach((p) => (p.src = url));
   const frame = DTP.Vectorize.workSize(img.naturalWidth, img.naturalHeight); // the tracer's own pixels
   // (tracing holds the page a few seconds: let "Tracing…" paint first)
-  VectorizerAI.start(file); // (its one call goes out now, while Apex traces)
+  ENGINES.forEach((e) => e.run?.start?.(file)); // (the API and Vexel calls go out now, while Apex traces)
   const apex = ENGINES.find((e) => e.id === "apex");
   let source = null;
   for (const m of MODES) {
@@ -420,12 +666,36 @@ async function load(file) {
     $(`vectorizer-ai-${m.id}`).querySelector(".art").innerHTML = '<p class="muted">Vectorizing…</p>';
     if (await show(ENGINES[0], m, null)) await evaluate(`vectorizer-ai-${m.id}`, m.id);
   }
-  if (state.standard === "vm") Object.keys(state.results).forEach(renderEval); // (VM-14 compares with Vectorizer.AI's output)
+  if (gen !== state.gen) return;
+  Object.keys(state.results).forEach(renderEval); // (VM-14 compares with Vectorizer.AI's output)
   // the source's colors: what Apex finds with nothing left out
   $("f-palette").textContent = source ? `${source.layers.length} colors` : "—";
   $("swatches").innerHTML = source
     ? source.layers.map((L) => `<span class="swatch"><i class="sw" style="background:${esc(L.hex)}"></i>${esc(L.hex)}</span>`).join("")
     : '<span class="muted small">None found</span>';
+  // Vexel v4-r1 last: it takes minutes on a CPU (and is cached by serve.py after that); compared with Vectorizer.AI's result
+  const vx = ENGINES.find((e) => e.id === "vexel-v4r1");
+  // its place in Vexel's line, every 2 s while it waits (Vexel traces one image at a time, for every page using it)
+  const clock = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  const waitText = (p) =>
+    !p ? "Vexel v4-r1 is vectorizing… (minutes for a new image on a CPU)"
+    : p.running != null ? `Vexel v4-r1 is vectorizing this image: ${clock(p.running)} so far (a new 1000 px image takes about 8 minutes on a CPU)`
+    : `Waiting for Vexel: ${p.ahead === 1 ? "1 image" : `${p.ahead} images`} ahead of this one, from this or another page (each takes minutes)`;
+  for (const m of MODES) $(`${vx.id}-${m.id}`).querySelector(".art").innerHTML = `<p class="muted vx-wait">${waitText(null)}</p>`;
+  const tick = async () => {
+    const p = await VexelV4.place();
+    if (gen === state.gen) document.querySelectorAll(`[id^="${vx.id}-"] .vx-wait`).forEach((e) => (e.textContent = waitText(p)));
+  };
+  const timer = setInterval(tick, 2000);
+  tick();
+  try {
+    for (const m of MODES) {
+      if (gen !== state.gen) return;
+      if (await show(vx, m, null)) await evaluate(`${vx.id}-${m.id}`, m.id);
+    }
+  } finally {
+    clearInterval(timer);
+  }
 }
 
 $("file").addEventListener("change", (e) => {
@@ -473,6 +743,14 @@ $("profile").addEventListener("click", (e) => {
   if (!b) return;
   pick($("profile"), b);
   state.profile = b.dataset.profile;
+  Object.keys(state.results).forEach(renderEval); // (re-scored; nothing measured again)
+});
+
+$("intent").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  pick($("intent"), b);
+  state.intent = b.dataset.intent;
   Object.keys(state.results).forEach(renderEval); // (re-scored; nothing measured again)
 });
 
@@ -527,16 +805,29 @@ $("engines").addEventListener("click", (e) => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
 
+// the original's canvas (in the sidebar) is exactly the size of a result's, so it zooms and pans in step with them
+function sizeRef() {
+  const w = [...document.querySelectorAll(".panel .stage")].map((s) => s.getBoundingClientRect().width).find((w) => w > 0);
+  // (whole pixels, and a 1 px dead band: a sub-pixel change would resize the sidebar, which resizes the results, every frame)
+  if (w && !(Math.abs(w - (state.refW || 0)) < 1)) (state.refW = Math.round(w)), document.body.style.setProperty("--ref-w", `${state.refW}px`);
+}
+new ResizeObserver(sizeRef).observe($("engines"));
+// the top bar wraps onto more rows in a narrow window: the sticky sidebar sits under its real height
+const topBar = document.querySelector(".top");
+new ResizeObserver(() => document.body.style.setProperty("--top", `${topBar.offsetHeight}px`)).observe(topBar);
+
+// panning: any canvas, the original's included (the sidebar and the results)
+const canvases = document.querySelector(".layout");
 let drag = null;
 let syncing = false;
-$("engines").addEventListener("pointerdown", (e) => {
+canvases.addEventListener("pointerdown", (e) => {
   const stage = e.target.closest(".stage");
   if (!stage || stage.closest(".wiping") || !document.body.classList.contains("zoomed")) return;
   drag = { stage, x: e.clientX, y: e.clientY };
   stage.classList.add("grabbing");
   stage.setPointerCapture(e.pointerId);
 });
-$("engines").addEventListener("pointermove", (e) => {
+canvases.addEventListener("pointermove", (e) => {
   const stage = e.target.closest(".stage");
   const panel = stage && stage.closest(".wiping");
   if (panel) {
@@ -550,12 +841,12 @@ $("engines").addEventListener("pointermove", (e) => {
   drag.y = e.clientY;
 });
 for (const ev of ["pointerup", "pointercancel"])
-  $("engines").addEventListener(ev, () => {
+  canvases.addEventListener(ev, () => {
     if (drag) drag.stage.classList.remove("grabbing");
     drag = null;
   });
 // pan one canvas, pan them all (same place in each)
-$("engines").addEventListener(
+canvases.addEventListener(
   "scroll",
   (e) => {
     const s = e.target;

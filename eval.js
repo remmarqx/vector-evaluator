@@ -291,7 +291,8 @@ const Eval = (() => {
         const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length];
         a += x0 * y1 - x1 * y0;
       }
-      return { area: Math.abs(a) / 2, nodes };
+      const cx = pts.reduce((t, p) => t + p[0], 0) / pts.length, cy = pts.reduce((t, p) => t + p[1], 0) / pts.length;
+      return { area: Math.abs(a) / 2, nodes, at: [cx, cy] }; // (at: the mean of its points, for vm.js)
     });
   }
 
@@ -321,7 +322,7 @@ const Eval = (() => {
     // render in the source's frame, at its native size
     const { v, frame } = out;
     const [cx, cy] = v.crop || [0, 0];
-    const paths = v.layers.map((L) => `<path d="${L.d}" fill="${L.hex}"${L.rule ? ` fill-rule="${L.rule}"` : ""}/>`).join("");
+    const paths = v.layers.map((L) => `<path d="${L.d}" fill="${L.hex}"${L.rule ? ` fill-rule="${L.rule}"` : ""}${L.stroke ? ` stroke="${L.hex}" stroke-width="${L.stroke}"` : ""}/>`).join("");
     const svgAt = (W, H) =>
       `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="${-cx} ${-cy} ${frame.w} ${frame.h}" preserveAspectRatio="none">${paths}</svg>`;
     const r = await rasterize(svgAt(w, h), w, h);
@@ -466,9 +467,11 @@ const Eval = (() => {
     // opaque background, its foreground; keeping it, the whole frame
     const want = (i) => (alphaSrc ? px[4 * i + 3] / 255 : mode === "removed" ? srcInk[i] : 1);
     let lo = 0, hi = 0, partial = 0, seen = 0, bgN = 0, bgWrong = 0;
+    const alphaBad = new Uint8Array(n); // (where it's mostly see-through on one side only: for the spotlight)
     for (let i = 0; i < n; i++) {
       // (an opaque source has no soft alpha to match: both sides at their 50% contour)
       const a = want(i), b = alphaSrc ? r[4 * i + 3] / 255 : r[4 * i + 3] >= 128 ? 1 : 0;
+      if (Math.abs(a - b) > 0.5) alphaBad[i] = 1;
       lo += Math.min(a, b);
       hi += Math.max(a, b);
       if (alphaSrc && px[4 * i + 3] > 0) seen++, px[4 * i + 3] < 248 && partial++;
@@ -499,23 +502,39 @@ const Eval = (() => {
     if (ratioErr > 0.01) hardFails.push(`Aspect ratio off by ${(ratioErr * 100).toFixed(2)}% (over 1%).`);
     if (clipped) hardFails.push("Content falls outside the viewBox (clipped).");
 
-    // where they differ (ΔE76 > 10), for the Diff view
+    // the difference map: where they differ (ΔE76 > 10), colored by what kind of difference it is
     const dc = document.createElement("canvas");
     dc.width = w;
     dc.height = h;
     const dg = dc.getContext("2d");
     const di = dg.createImageData(w, h);
+    // an outline shifted by a pixel or less: the original's color is within 1 px in the vector, and the vector's color within
+    // 1 px in the original (a filled-in hole or a lost line has no such neighbor, so it stays missing / extra)
+    const near = (A, B, i) => { // is B's color at i within 1 px of i in A?
+      const x = i % w, y = (i / w) | 0;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, yy = y + dy, j = yy * w + xx;
+          if (xx >= 0 && yy >= 0 && xx < w && yy < h &&
+            Math.abs(A[3 * j] - B[3 * i]) + Math.abs(A[3 * j + 1] - B[3 * i + 1]) + Math.abs(A[3 * j + 2] - B[3 * i + 2]) < 45) return true;
+        }
+      return false;
+    };
+    const nearEdge = (i) => near(R, S, i) && near(S, R, i);
+    const KIND = { missing: [37, 99, 235], extra: [219, 39, 119], color: [245, 158, 11], edge: [100, 116, 139] };
+    const parts = { missing: 0, extra: 0, color: 0, edge: 0 };
     let off = 0;
     for (let i = 0; i < n; i++) {
       const e = de76(labOf(S[3 * i], S[3 * i + 1], S[3 * i + 2]), labOf(R[3 * i], R[3 * i + 1], R[3 * i + 2]));
       if (e <= 10) continue;
       off++;
-      di.data[4 * i] = 230;
-      di.data[4 * i + 1] = 20;
-      di.data[4 * i + 2] = 60;
-      di.data[4 * i + 3] = Math.min(255, 90 + e * 4);
+      const k = nearEdge(i) ? "edge" : srcInk[i] && !outInk[i] ? "missing" : !srcInk[i] && outInk[i] ? "extra" : "color";
+      parts[k]++;
+      di.data.set(KIND[k], 4 * i);
+      di.data[4 * i + 3] = k === "edge" ? 110 : 235;
     }
     dg.putImageData(di, 0, 0);
+    for (const k in parts) parts[k] = (parts[k] / n) * 100;
 
     return {
       small, alphaSrc, valid, hardFails,
@@ -526,8 +545,8 @@ const Eval = (() => {
       curve: { ratio: lenRatio, lenS, lenO },
       alpha: { iou, what: alphaWhat, soft, wrongBg },
       aspect: { err: ratioErr, clipped },
-      diff: { url: dc.toDataURL(), pct: (off / n) * 100 },
-      raw: { px, r, S, R, srcInk, outInk, bgRgb, bgLab, svgAt, ramp }, // (for vm.js)
+      diff: { url: dc.toDataURL(), pct: (off / n) * 100, parts }, // (parts: % of the picture of each kind)
+      raw: { px, r, S, R, srcInk, outInk, bgRgb, bgLab, svgAt, ramp, alphaBad, gapAt: gapList.map((c) => c.at) }, // (for vm.js)
     };
   }
 
@@ -617,6 +636,6 @@ const Eval = (() => {
 
   return {
     measure, score, CRITERIA, WEIGHTS,
-    lib: { de2000, de76, labOf, rgbaOf, rasterize, distance, holes, contours, hexRgb },
+    lib: { de2000, de76, labOf, rgbaOf, rasterize, distance, holes, contours, hexRgb, outline, median },
   };
 })();

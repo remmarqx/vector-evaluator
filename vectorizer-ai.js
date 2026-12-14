@@ -2,9 +2,12 @@
 // local server (serve.py), which adds the API key and Vexel's settings (max 8 colors, gap filler off, SVG, nothing kept
 // on their side). One call (one API credit) serves both modes: the API has no background option, so "Background
 // removed" drops the largest shape touching all four borders, the rule Vector Metrics sets for its benchmark.
+// Vexel v4-r1 comes the same way: serve.py relays the image to a running Vexel (tracer vexel, upscale v4-r1), and its
+// SVG is read by the same code; its two modes use the same rule.
 "use strict";
 
-const VectorizerAI = (() => {
+/** an engine whose SVG comes from the local server: who (for messages), url (serve.py's relay) */
+const SvgEngine = (() => {
   /** an SVG arc as cubic Béziers, ≤ 90° each (the SVG spec's endpoint-to-center conversion) -> [[x1, y1, x2, y2, x, y]] */
   function arc(x1, y1, rx, ry, phi, large, sweep, x2, y2) {
     if (!rx || !ry || (x1 === x2 && y1 === y2)) return [[x1, y1, x2, y2, x2, y2]];
@@ -121,10 +124,12 @@ const VectorizerAI = (() => {
   }
   /** what applies to an element from it and its parents: its fill and fill rule, and the matrix to the root's space */
   function inherited(el, root) {
-    let fill = null, rule = null, m = [1, 0, 0, 1, 0, 0];
+    let fill = null, rule = null, stroke = null, sw = null, m = [1, 0, 0, 1, 0, 0];
     for (let e = el; e && e !== root.parentNode; e = e.parentNode) {
       fill ??= e.style?.fill || e.getAttribute("fill") || null;
       rule ??= e.style?.fillRule || e.getAttribute("fill-rule") || null;
+      stroke ??= e.style?.stroke || e.getAttribute("stroke") || null;
+      sw ??= e.style?.strokeWidth || e.getAttribute("stroke-width") || null;
       if (e === root) break;
       const t = e.transform?.baseVal.consolidate();
       if (t) {
@@ -132,22 +137,30 @@ const VectorizerAI = (() => {
         m = [a * m[0] + c * m[1], b * m[0] + d * m[1], a * m[2] + c * m[3], b * m[2] + d * m[3], a * m[4] + c * m[5] + E, b * m[4] + d * m[5] + f];
       }
     }
-    return { fill: fill ?? "#000", rule: rule || "", m };
+    return { fill: fill ?? "#000", rule: rule || "", stroke, sw, m };
   }
 
   const css = document.createElement("canvas").getContext("2d");
   const hexOf = (c) => ((css.fillStyle = "#000"), (css.fillStyle = c), css.fillStyle); // (any CSS color -> #rrggbb)
 
-  let file = null, pending = null;
+  // queue: serve.py's place-in-line address for this engine (Vexel's), or none
+  return (who, url, queue = null) => {
+  let file = null, pending = null, ctrl = null, job = null;
   /** the API's SVG for this image (asked once, whichever mode asks first) */
   function svg() {
     if (!pending) {
       const t0 = performance.now();
-      pending = fetch("/api/vectorizer-ai", { method: "POST", headers: { "Content-Type": file.type }, body: file })
+      // (an id, so the page can ask for its place in line; the controller cancels it when a new image comes)
+      ctrl = new AbortController();
+      job = queue ? Math.random().toString(36).slice(2) + Date.now().toString(36) : null;
+      const to = job ? `${url}${url.includes("?") ? "&" : "?"}job=${job}` : url;
+      pending = fetch(to, { method: "POST", headers: { "Content-Type": file.type }, body: file, signal: ctrl.signal })
         .then(async (res) => {
-          if (res.ok) return { text: await res.text(), ms: Math.round(performance.now() - t0), cached: res.headers.get("X-Cache") === "hit" };
-          if (res.status === 404 || res.status === 501) throw new Error("Start the app with start.command (Windows: start.bat) to reach Vectorizer.AI.");
-          throw new Error((await res.json().catch(() => null))?.error || `Vectorizer.AI: HTTP ${res.status}`);
+          // (X-Elapsed-Ms: the engine's own time, even from the cache, so it counts as timed; else the round trip)
+          const took = Number(res.headers.get("X-Elapsed-Ms"));
+          if (res.ok) return { text: await res.text(), ms: took || Math.round(performance.now() - t0), cached: !took && res.headers.get("X-Cache") === "hit", hit: res.headers.get("X-Cache") === "hit" };
+          if (res.status === 404 || res.status === 501) throw new Error(`Start the app with start.command (Windows: start.bat) to reach ${who}.`);
+          throw new Error((await res.json().catch(() => null))?.error || `${who}: HTTP ${res.status}`);
         });
     }
     return pending;
@@ -155,21 +168,24 @@ const VectorizerAI = (() => {
 
   /** the SVG -> the tracer's result as Apex gives it: { layers: [{ d, hex, rule }], w, h, crop, background } */
   async function result(dropBg) {
-    const { text, ms, cached } = await svg();
+    const { text, ms, cached, hit } = await svg();
     const doc = new DOMParser().parseFromString(text, "image/svg+xml");
     const root = doc.documentElement;
-    if (doc.querySelector("parsererror") || root.nodeName !== "svg") throw new Error("Vectorizer.AI's SVG doesn't parse.");
+    if (doc.querySelector("parsererror") || root.nodeName !== "svg") throw new Error(`${who}'s SVG doesn't parse.`);
     const vb = (root.getAttribute("viewBox") || `0 0 ${parseFloat(root.getAttribute("width"))} ${parseFloat(root.getAttribute("height"))}`)
       .split(/[\s,]+/).map(Number);
-    if (vb.length !== 4 || !(vb[2] > 0 && vb[3] > 0)) throw new Error("Vectorizer.AI's SVG has no size.");
-    if (root.querySelector("image, use, text")) throw new Error("Vectorizer.AI's SVG has images, references or text this app doesn't read yet.");
+    if (vb.length !== 4 || !(vb[2] > 0 && vb[3] > 0)) throw new Error(`${who}'s SVG has no size.`);
+    if (root.querySelector("image, use, text")) throw new Error(`${who}'s SVG has images, references or text this app doesn't read yet.`);
     const shapes = [];
     for (const el of root.querySelectorAll("path, rect, circle, ellipse, polygon, polyline")) {
       const d = outlineOf(el);
-      const { fill, rule, m } = inherited(el, root);
+      const { fill, rule, stroke, sw, m } = inherited(el, root);
       if (!d || fill === "none" || el.getAttribute("fill-opacity") === "0" || el.closest("defs, clipPath, mask")) continue;
-      const p = absPath(d, m);
-      shapes.push({ d: p.d, hex: hexOf(fill), rule, b: { x: p.box[0], y: p.box[1], width: p.box[2] - p.box[0], height: p.box[3] - p.box[1] } });
+      const p = absPath(d, m), hex = hexOf(fill);
+      // a stroke in the shape's own color (Vexel's, to close seams) widens the shape: kept, in the absolute coordinates.
+      // shortcut: a stroke of another color is left out; draw it as its own layer if an engine ever outlines in color
+      const width = stroke && stroke !== "none" && hexOf(stroke) === hex ? (parseFloat(sw) || 1) * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) : 0;
+      shapes.push({ d: p.d, hex, rule, stroke: width, b: { x: p.box[0], y: p.box[1], width: p.box[2] - p.box[0], height: p.box[3] - p.box[1] } });
     }
     // Background removed, as Vector Metrics says (rev 42, "Vectorizer.AI benchmark"): the largest shape touching all
     // four borders is the background, and goes. An approximation: the API has no background-removal option
@@ -180,21 +196,31 @@ const VectorizerAI = (() => {
     // below, so shapes don't overlap and their order doesn't change the picture
     const layers = new Map();
     for (const s of kept) {
-      const k = s.hex + s.rule, L = layers.get(k);
+      const k = s.hex + s.rule + s.stroke, L = layers.get(k);
       if (L) L.d += s.d;
-      else layers.set(k, { d: s.d, hex: s.hex, rule: s.rule });
+      else layers.set(k, { d: s.d, hex: s.hex, rule: s.rule, ...(s.stroke ? { stroke: s.stroke } : {}) });
     }
-    return { v: { layers: [...layers.values()], w: vb[2], h: vb[3], crop: [-vb[0], -vb[1]], background: bgShape ? bgShape.hex : null }, ms, cached };
+    return { v: { layers: [...layers.values()], w: vb[2], h: vb[3], crop: [-vb[0], -vb[1]], background: bgShape ? bgShape.hex : null }, ms, cached, hit };
   }
 
   return {
     /** a new image: its one call goes out now */
     start(f) {
+      ctrl?.abort(); // (the last image's request: serve.py drops its job if it hasn't run yet)
       file = f;
       pending = null;
       svg().catch(() => {}); // (asked now, while Apex traces; a failure shows when a mode asks)
     },
     removed: () => result(true),
     preserved: () => result(false),
+    /** this image's place in serve.py's queue: { ahead, running: seconds or null }, or null (done, cached, not queued) */
+    async place() {
+      if (!queue || !job) return null;
+      const res = await fetch(`${queue}?job=${job}`).catch(() => null);
+      return res && res.ok ? res.json() : null;
+    },
   };
+};
 })();
+const VectorizerAI = SvgEngine("Vectorizer.AI", "/api/vectorizer-ai");
+const VexelV4 = SvgEngine("Vexel v4-r1", "/api/vexel?upscale=v4-r1", "/api/vexel/queue");
