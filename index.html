@@ -26,6 +26,7 @@
       <button data-standard="ai" aria-pressed="false" title="Vector Metrics with the AI-assisted review (rev 68): the metrics decide, the AI can only flag or lower a result">AI Assisted</button>
       <button data-standard="vm" aria-pressed="true" title="Vector Metrics: 14 checks scored 1–5, grouped into 9 weighted criteria">Vector Metrics</button>
     </div>
+    <button class="btn small" id="rank-open" aria-expanded="false" aria-controls="rank" title="Rank the outputs on accuracy, visual quality and editability, with engine names hidden">Ranking</button>
     <button class="btn small" id="details" aria-pressed="false" title="Dock the scoring details under every result to just the score, or show them all">Show all details</button>
     <div class="seg" id="views" role="group" aria-label="Canvas background">
       <button data-view="checker" aria-pressed="true"><i class="ico checker"></i>Checker</button>
@@ -91,6 +92,17 @@
 
     <main id="engines"></main>
   </div>
+
+  <aside class="rank" id="rank" aria-label="Ranking" hidden>
+    <div class="rank-head"><b>Ranking</b><button class="btn small" id="rank-close" type="button" aria-label="Close the ranking">✕</button></div>
+    <div class="seg" id="rank-mode" role="group" aria-label="Output mode">
+      <button data-mode="removed" aria-pressed="true">Background removed</button>
+      <button data-mode="preserved" aria-pressed="false">Kept</button>
+    </div>
+    <p class="muted small">Accuracy 50 · Visual 30 · Editability 20 · ranked on the combined score</p>
+    <ol class="rank-list" id="rank-list"></ol>
+    <button class="btn" id="rank-reveal" type="button" aria-pressed="false">Reveal names</button>
+  </aside>
 
   <script>window.DTP = {};</script>
   <script src="vendor/apex/vectorize.js"></script>

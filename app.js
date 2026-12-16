@@ -58,7 +58,7 @@ const state = { gen: 0, name: "", img: null, url: null, results: {}, src: null, 
 
 // ---------------------------------------------------------------- the page
 $("engines").innerHTML = ENGINES.map(
-  (e) => `<section class="engine" data-engine="${e.id}">
+  (e) => `<section class="engine" data-engine="${e.id}"${e.run ? "" : " data-standby"}>
     <div class="engine-head"><h2>${e.name}</h2><span class="sub">${e.sub}</span><span class="grow"></span>
       <span class="pill${e.run ? " active" : ""}">${e.run ? "Active" : "Standby"}</span></div>
     <div class="panels">${MODES.map(
@@ -241,6 +241,9 @@ async function renderVM(id) {
   const s = VM.score(r.m, r.vm, state.profile, ref, state.intent);
   r.vmRows = s.rows;
   r.vmVerdict = s.verdict; // (the AI Assisted page starts from it)
+  r.vmTotal = s.total; // (the ranking's accuracy score)
+  r.vmWhy = [...s.hardFails.map(plainFail), ...s.rows.filter((x) => x.crit && x.score != null && x.score < 3).map((x) => `${PLAIN_VM[x.id] || x.name} (${x.id}): ${x.score} out of 5`)]; // (the same words as its ⓘ)
+  renderRank();
   const S = vz && vz.vm ? VM.score(vz.m, vz.vm, state.profile, null, state.intent) : null;
   const bp = S && VM.parity(s, r.vm, { ms: r.ms, segments: r.m.noise.nodes, bytes: size(r) }, S, vz.vm, { ms: vz.cached ? null : vz.ms, segments: vz.m.noise.nodes, bytes: size(vz) });
   const cls = VERDICT[s.verdict];
@@ -392,7 +395,7 @@ async function renderAI(id) {
       ` · ${a.stable ? "both passes agree" : "unstable"} · ${a.same_logo ? "same logo" : "may not be the same logo"}</p>` +
       `<p>${esc(a.why)}</p>` +
       `<div class="ai-rubric">${Object.entries(R).map(([k, t]) => `<span class="chip small">${t} ${a.rubric[k].toFixed(1)}</span>`).join("")}</div>` +
-      `<p class="muted small">Seen blind as output ${esc(a.label)} (it was ${esc(eng ? eng.name : id)}) · ${esc(ai.data.model)}, prompt ${esc(ai.data.prompt)}` +
+      `<p class="muted small">Seen blind as output ${esc(a.label)} <span class="ai-who">(it was ${esc(eng ? eng.name : id)})</span> · ${esc(ai.data.model)}, prompt ${esc(ai.data.prompt)}` +
       `${ai.cached ? " · from the cache" : ""}</p>`;
   }
   const html =
@@ -498,7 +501,7 @@ function explain(s, vm, bp = null, where = () => false) {
     (na.length ? `<p>Not checked here, so the other areas share their weight: ${esc(na.join(", "))}.</p>` : "");
   const behind = bp ? bp.gaps.filter((g) => g.gap < 0).map((g) => `${PLAIN_VM[g.id] || g.name} (${g.id}, ${g.gap})`) : [];
   const bench = !bp ? "" :
-    `<p><b>Against Vectorizer.AI</b> (the benchmark, judged against the same original): ` +
+    `<p class="vs-bench"><b>Against Vectorizer.AI</b> (the benchmark, judged against the same original): ` +
     (bp.result === "win" ? `${bp.gap} points better, a win` : bp.result === "loss" ? `${-bp.gap} points worse, a loss` : `within 2 points, a tie`) +
     (behind.length ? `. It does worse on: ${esc(behind.join("; "))}` : ". It does no worse on any check") +
     `. Being different from Vectorizer.AI isn't marked down; only closeness to the original counts. File size is left out of this comparison, since Vectorizer.AI's file is what it's measured against.</p>`;
@@ -538,7 +541,7 @@ function simple(s, vm, bp, where) {
   const label = s.verdict === "Fail" || s.verdict === "Conditional" ? "What's wrong:" : "Small things to look at:";
   const issues = list.length ? `<p>${label}</p><ul>${list.map(([x, metric]) => `<li>${esc(x)}${metric && where(metric) ? ` ${spotBtn(metric)}` : ""}</li>`).join("")}</ul>` : "";
   const sc = `<p>Score: <b>${s.total} out of 100</b>, for how close it is to the original. 80 or more is a pass, as long as nothing is badly wrong.</p>`;
-  const vs = !bp ? "" : `<p>Compared with Vectorizer.AI: ${bp.result === "win" ? "better" : bp.result === "loss" ? "worse" : "about the same"}.</p>`;
+  const vs = !bp ? "" : `<p class="vs-bench">Compared with Vectorizer.AI: ${bp.result === "win" ? "better" : bp.result === "loss" ? "worse" : "about the same"}.</p>`;
   return `<p>${head}</p>${issues}${sc}${vs}`;
 }
 const setTech = (on) => {
@@ -623,6 +626,7 @@ async function load(file) {
     src: { img, w: img.naturalWidth, h: img.naturalHeight },
     bg: null,
   });
+  newBlind();
   const kb = `${(file.size / 1024).toFixed(1)} KB`;
   const dim = `${img.naturalWidth} × ${img.naturalHeight} px`;
   $("file-chip").classList.add("loaded");
@@ -702,6 +706,110 @@ $("file").addEventListener("change", (e) => {
   const f = e.target.files[0];
   e.target.value = ""; // (the same file can be imported again)
   if (f) load(f);
+});
+
+// ---------------------------------------------------------------- Ranking (the Ranking Criterias sheet)
+// Combined = 0.50 × Accuracy + 0.30 × Blind visual quality + 0.20 × SVG editability, each 0-100, once all three are in.
+// Accuracy is the Vector Metrics score; visual is Claude's blind rating (1-5 on the sheet's anchors) or a typed 0-100;
+// editability is typed for now (its scripted check comes later). Names stay hidden (Output A, B…) until Reveal.
+const RANK_W = { a: 0.5, v: 0.3, e: 0.2 };
+const TIE = 2; // (points: this close or closer is a tie, as in BP-3)
+const ANCHOR = [0, 25, 50, 80, 100]; // (a 1-5 rating on the sheet's 0-100 anchors; halves fall between)
+const anchored = (x) => { const i = Math.min(3, Math.floor(x - 1)); return Math.round(ANCHOR[i] + (ANCHOR[i + 1] - ANCHOR[i]) * (x - 1 - i)); };
+const rank = { open: false, mode: "removed", shown: false, blind: {}, typed: {} };
+function newBlind() {
+  const ids = ENGINES.filter((e) => e.run).map((e) => e.id).sort(() => Math.random() - 0.5);
+  rank.blind = Object.fromEntries(ids.map((id, n) => [id, String.fromCharCode(65 + n)]));
+  rank.typed = {};
+  rank.shown = false;
+  document.querySelectorAll(".engine").forEach((s) => {
+    const L = rank.blind[s.dataset.engine];
+    s.querySelector(".engine-head").dataset.blind = L ? `Output ${L}` : "";
+    s.style.setProperty("--blind-order", L ? L.charCodeAt(0) : 99); // (only while names are hidden: see .blind in style.css)
+  });
+  syncBlind();
+}
+function syncBlind() {
+  document.body.classList.toggle("blind", rank.open && !rank.shown);
+  $("rank-reveal").setAttribute("aria-pressed", String(rank.shown));
+  $("rank-reveal").textContent = rank.shown ? "Hide names" : "Reveal names";
+}
+function rankRows() {
+  const ai = state.ai?.status === "done" ? state.ai.data.results : {};
+  return ENGINES.filter((e) => e.run).map((e) => {
+    const id = `${e.id}-${rank.mode}`, r = state.results[id], t = rank.typed[id] || {};
+    const claude = ai[id] && !ai[id].error ? anchored(ai[id].rating) : null;
+    const row = { id, e, has: !!r, label: `Output ${rank.blind[e.id]}`, a: r && r.vmTotal != null ? Math.round(r.vmTotal) : null,
+      fail: r?.vmVerdict === "Fail" ? r.vmWhy || [] : null, claude, v: t.v ?? claude, ed: t.e ?? null };
+    row.c = row.a != null && row.v != null && row.ed != null ? Math.round(RANK_W.a * row.a + RANK_W.v * row.v + RANK_W.e * row.ed) : null;
+    return row;
+  }).sort((x, y) => (y.c ?? -1) - (x.c ?? -1) || x.label.localeCompare(y.label));
+}
+function renderRank() {
+  if (!rank.open) return;
+  const rows = rankRows(), list = $("rank-list");
+  // (scores arrive while someone types: keep their place in the field they're in, wherever its row moves)
+  const a = list.contains(document.activeElement) && document.activeElement.dataset.k ? [document.activeElement.dataset.id, document.activeElement.dataset.k] : null;
+  if (!state.img) return (list.innerHTML = '<li class="muted small">Import an image to rank its outputs.</li>');
+  let place = 0, prev = null;
+  const bar = (name, x) => `<div class="rk-c"><span>${name} <b class="mono">${x ?? "–"}</b></span><i style="--w:${x ?? 0}%"></i></div>`;
+  const field = (row, k, name, ph) =>
+    `<label class="rk-in"><span>${name}</span><input type="number" min="0" max="100" step="1" inputmode="numeric" data-id="${row.id}" data-k="${k}"` +
+    ` value="${rank.typed[row.id]?.[k] ?? ""}" placeholder="${ph}" aria-label="${name} for ${rank.shown ? esc(row.e.name) : row.label}, 0 to 100"></label>`;
+  // (Visual and Editability aren't measured by the app yet: say so once, where the empty scores are)
+  const howTo = rows.some((r) => r.has && (r.v == null || r.ed == null))
+    ? '<li class="rk-how small">Visual and Editability aren\'t measured by the app yet: type a 0–100 score for each output. ' +
+      "<b>Visual</b>: how clean it looks at print size (smudges, stray shapes, color bleed, jagged edges, broken borders); " +
+      "a Claude review on the AI Assisted page fills it in for you. <b>Editability</b>: recolor the same region in each SVG " +
+      "and score how cleanly it changed, without breaking the shapes around it. 100 = no issues, 80 = minor, 50 = major, 0 = unusable.</li>"
+    : "";
+  list.innerHTML = howTo + rows.map((row) => {
+    if (row.c != null) place = prev != null && prev - row.c <= TIE ? place : place + 1; // (a tie shares the place above)
+    const tie = row.c != null && prev != null && prev - row.c <= TIE;
+    if (row.c != null) prev = row.c;
+    const name = rank.shown ? esc(row.e.name) + (row.e.id === "vectorizer-ai" ? ' <span class="muted small">benchmark</span>' : "") : row.label;
+    const missing = !row.has ? "an output" : row.a == null ? "accuracy" : row.v == null ? "visual" : row.ed == null ? "editability" : "";
+    return `<li class="rk-row">` +
+      `<div class="rk-top"><span class="rk-place mono">${row.c == null ? "–" : place + (tie ? "=" : "")}</span><span class="rk-name">${name}</span>` +
+      `<span class="rk-score">${row.c ?? `<span class="muted small">Needs ${missing}</span>`}</span></div>` +
+      `<div class="rk-bars">${bar("Accuracy", row.a)}${bar("Visual", row.v)}${bar("Editability", row.ed)}</div>` +
+      (row.fail ? `<p class="small fail">Fails Vector Metrics${row.fail.length ? `: ${esc(row.fail.map((x) => x.replace(/\.$/, "")).join("; "))}` : ""}. Check it before accepting it, whatever its rank.</p>` : "") +
+      (row.has ? `<div class="rk-ins">${field(row, "v", "Visual", row.claude != null ? `Claude ${row.claude}` : "0–100")}${field(row, "e", "Editability", "0–100")}</div>` : "") +
+      `</li>`;
+  }).join("");
+  if (a) list.querySelector(`input[data-id="${a[0]}"][data-k="${a[1]}"]`)?.focus();
+}
+function openRank(on) {
+  rank.open = on;
+  $("rank").hidden = !on;
+  $("rank-open").setAttribute("aria-expanded", String(on));
+  document.body.classList.toggle("ranking", on);
+  syncBlind();
+  renderRank();
+  if (on) $("rank-close").focus();
+}
+newBlind();
+$("rank-open").addEventListener("click", () => openRank(!rank.open));
+$("rank-close").addEventListener("click", () => { openRank(false); $("rank-open").focus(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rank.open) { openRank(false); $("rank-open").focus(); } });
+$("rank-reveal").addEventListener("click", () => { rank.shown = !rank.shown; syncBlind(); renderRank(); });
+$("rank-mode").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  pick($("rank-mode"), b);
+  rank.mode = b.dataset.mode;
+  renderRank();
+});
+// typing is kept as it goes (a redraw mid-typing keeps it); leaving the field re-ranks
+const typedScore = (f) => {
+  const n = f.value === "" ? null : Math.max(0, Math.min(100, Math.round(Number(f.value))));
+  (rank.typed[f.dataset.id] ||= {})[f.dataset.k] = Number.isFinite(n) ? n : null;
+};
+$("rank-list").addEventListener("input", (e) => e.target.dataset.k && typedScore(e.target));
+$("rank-list").addEventListener("change", (e) => {
+  if (!e.target.dataset.k) return;
+  typedScore(e.target);
+  setTimeout(renderRank); // (after Tab has moved focus, so focus stays on the next field)
 });
 
 // ---------------------------------------------------------------- view, zoom, filter

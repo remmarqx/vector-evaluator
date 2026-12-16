@@ -106,6 +106,22 @@ uses them) and [docs/metrics-history.md](docs/metrics-history.md) (how we got he
 **`/metric-check`** (in Claude Code, in this folder) reads the doc again and compares it with `docs/vector-metrics.txt`,
 the revision the app uses. Same: it says so and changes nothing. Different: it lists the changes and updates the app.
 
+## Ranking
+
+**Ranking** (top bar) opens a slim panel on the right that ranks one image's outputs on the team's Ranking Criterias
+sheet: **combined = 0.50 × Accuracy to original + 0.30 × Blind visual quality + 0.20 × SVG editability**, each 0-100.
+Background removed and Kept are ranked separately. A combined score shows only once all three are in; scores within
+2 points share a place (`2=`).
+
+- **Accuracy** is the output's Vector Metrics score. An output that fails Vector Metrics is marked, whatever its rank.
+- **Visual** is Claude's blind rating from the AI Assisted page, put on the sheet's anchors (5 = 100, 4 = 80, 3 = 50,
+  2 = 25, 1 = 0; halves in between), or a 0-100 typed in the panel (a typed score wins).
+- **Editability** is typed for now (the sheet's recolor-a-region test); its scripted check comes later.
+
+While the panel is open, engine names are hidden: the outputs show as Output A, B, C (shuffled for each image) and
+the clues that give an engine away (its notes, timings, the benchmark comparison) are hidden too. **Reveal names** shows
+who is who; Vectorizer.AI is marked as the benchmark. Typed scores belong to the image and clear on the next import.
+
 ## AI Assisted
 
 The **AI Assisted** button shows the same Vector Metrics scores plus the doc's AI-assisted review (rev 68), as a separate

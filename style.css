@@ -228,3 +228,37 @@ ul.notes { margin: 0; padding-left: 18px; color: var(--error); }
 .ai-lane p { margin: 4px 0; }
 .ai-verdict { font-weight: 600; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 .ai-rubric { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+
+/* Ranking: a slim panel on the right; the results stay in view beside it */
+.rank {
+  position: fixed; top: var(--top, 49px); right: 0; bottom: 0; width: 340px; z-index: 4; overflow: auto;
+  display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; background: var(--panel); border-left: 1px solid var(--line);
+}
+.rank[hidden] { display: none; }
+body.ranking .layout { margin-right: 340px; }
+.rank-head { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
+.rank p { margin: 0; }
+.rank-list { list-style: none; margin: 0; padding: 0; }
+.rk-row { padding: 12px 0; border-top: 1px solid var(--line); }
+.rk-top { display: flex; align-items: baseline; gap: 8px; }
+.rk-place { width: 22px; color: var(--muted); }
+.rk-name { flex: 1; font-weight: 600; }
+.rk-score { font-size: 20px; font-weight: 600; }
+.rk-bars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 8px 0 0 30px; font-size: 11px; color: var(--muted); }
+.rk-c i { display: block; height: 4px; margin-top: 3px; border-radius: 2px; background: linear-gradient(var(--fg), var(--fg)) 0 0 / var(--w) 100% no-repeat, var(--line); }
+.rk-ins { display: flex; gap: 10px; margin: 8px 0 0 30px; }
+.rk-in { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.rk-in input { width: 74px; padding: 3px 6px; font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.rk-row .fail { margin: 6px 0 0 30px; color: var(--error); }
+#rank-reveal { align-self: flex-start; }
+.rk-how { padding: 8px 10px; margin-bottom: 4px; border-radius: 6px; background: var(--accent-soft); color: var(--fg); line-height: 1.5; }
+#rank-open[aria-expanded="true"], #rank-reveal[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+/* blind: engine names and the clues that give them away are hidden until Reveal */
+body.blind .engine-head h2, body.blind .engine-head .sub, body.blind .engine-head .pill, body.blind .panel header .sub,
+body.blind .engine[data-standby], body.blind .bench-t, body.blind .bench, body.blind .vs-bench, body.blind .ai-who, body.blind .stats, body.blind #filter { display: none; }
+body.blind .engine { order: var(--blind-order); } /* letter order, so the usual engine order can't give one away */
+body.blind .engine-head::before { content: attr(data-blind); font-weight: 600; font-size: 14px; }
+@media (max-width: 900px) {
+  .rank { width: 100%; }
+  body.ranking .layout { margin-right: 0; }
+}
