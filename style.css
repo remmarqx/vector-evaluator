@@ -177,6 +177,11 @@ html { scroll-snap-type: y proximity; }
 /* evaluation */
 .eval { border-top: 1px solid var(--line); padding: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 12px; }
 .eval[hidden] { display: none; }
+/* a result's details scroll in their own box, so its canvas stays in view: the room left under the canvas (level with the
+   original's when the row has snapped into place: header 52 + canvas 230 + footer 32, and a little room), never under 180 px */
+@media (min-width: 901px) {
+  #engines .eval { max-height: max(180px, calc(100vh - var(--ref-top, 0px) - 272px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
 .eval-head { display: flex; align-items: center; gap: 10px; }
 .eval-head .det { margin-left: auto; align-self: flex-start; }
 .eval.shut .eval-body { display: none; }
