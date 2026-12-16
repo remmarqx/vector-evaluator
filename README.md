@@ -233,7 +233,8 @@ are matched by name.
 ## AI Assisted
 
 The standard button in the top bar shows the one in use, **Vector Metrics** or **AI Assisted**; a click switches to the
-other. (The canvas background button works the same way: Checker, Light, Dark, Wireframe in turn. Zoom: 100%, 200%,
+other. (The canvas background has two buttons, **Checker or Wireframe** and **Light or Dark**: the one in use is pressed, a
+click on it switches to the other half of its pair, a click on the other one picks it as shown. Zoom: 100%, 200%,
 350%, or **+** for a slider up to 1600%; every canvas keeps the spot it's panned to.) **AI Assisted** shows the same Vector Metrics scores plus the doc's AI-assisted review (rev 68), as a separate
 lane under each verdict. Both of its checks are free: no API key and no API charges. The metrics still decide: the
 checks can lower a result to *Flagged for review*, never raise one, and a Fail stays a Fail. Until they're calibrated

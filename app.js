@@ -1090,18 +1090,25 @@ function pick(group, btn) {
   group.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
 }
 
-// one button each for the standard and the canvas background: it shows the current choice, a click moves to the next
-const VIEWS = [["checker", "Checker"], ["light", "Light"], ["dark", "Dark"], ["wireframe", "Wireframe"]];
+// the standard: one button showing the one in use, a click switches. The canvas background: two buttons, Checker or
+// Wireframe and Light or Dark; a click on the one in use switches it to its pair's other half, on the other one picks it
+const VIEW_NAME = { checker: "Checker", wireframe: "Wireframe", light: "Light", dark: "Dark" };
 const STANDARDS = [["vm", "Vector Metrics", "14 checks scored 1–5, grouped into 9 weighted criteria"],
   ["ai", "AI Assisted", "Vector Metrics with the AI-assisted review (rev 68): the metrics decide, the AI can only flag or lower a result"]];
 const after = (list, id) => list[(list.findIndex((x) => x[0] === id) + 1) % list.length];
-$("views").addEventListener("click", () => {
-  const b = $("views"), [id, name] = after(VIEWS, b.dataset.view), next = after(VIEWS, id)[1];
+function showView(b, id) {
+  const other = b.dataset.pair.split(" ").find((x) => x !== id);
   b.dataset.view = id;
-  b.innerHTML = `<i class="ico ${id === "wireframe" ? "wire" : id}"></i><span>${name}</span>`;
-  b.title = `Canvas background: ${name}. Click for ${next}`;
-  b.setAttribute("aria-label", b.title);
-  document.body.className = document.body.className.replace(/\bview-\S+/, `view-${id}`);
+  b.innerHTML = `<i class="ico ${id === "wireframe" ? "wire" : id}"></i><span>${VIEW_NAME[id]}</span>`;
+  b.title = `${VIEW_NAME[id]} canvas background. Click again for ${VIEW_NAME[other]}`;
+}
+$("views").querySelectorAll("button").forEach((b) => showView(b, b.dataset.view));
+$("views").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.getAttribute("aria-pressed") === "true") showView(b, b.dataset.pair.split(" ").find((x) => x !== b.dataset.view));
+  pick($("views"), b);
+  document.body.className = document.body.className.replace(/\bview-\S+/, `view-${b.dataset.view}`);
 });
 $("standard").addEventListener("click", () => {
   const b = $("standard"), [id, name, what] = after(STANDARDS, b.dataset.standard), next = after(STANDARDS, id)[1];

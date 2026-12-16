@@ -37,8 +37,11 @@
       </div>
     </details>
     <button class="btn small" id="details" aria-pressed="false" title="Dock the scoring details under every result to just the score, or show them all">Show all details</button>
-    <button class="btn small cycle" id="views" type="button" data-view="checker" aria-label="Canvas background: Checker. Click for Light"
-      title="Canvas background: Checker. Click for Light"><i class="ico checker"></i><span>Checker</span></button>
+    <!-- the canvas background, two pairs: Checker or Wireframe, Light or Dark; the one in use is pressed -->
+    <div class="seg" id="views" role="group" aria-label="Canvas background">
+      <button type="button" data-view="checker" data-pair="checker wireframe" aria-pressed="true"><i class="ico checker"></i><span>Checker</span></button>
+      <button type="button" data-view="light" data-pair="light dark" aria-pressed="false"><i class="ico light"></i><span>Light</span></button>
+    </div>
     <div class="seg mono" id="zooms" role="group" aria-label="Zoom">
       <button data-zoom="1" aria-pressed="true">100%</button>
       <button data-zoom="2" aria-pressed="false">200%</button>
