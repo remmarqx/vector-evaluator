@@ -106,18 +106,21 @@ kbd { font-family: var(--mono); font-size: 10px; border: 1px solid var(--line); 
 
 /* engines */
 main { padding: 12px 20px 40px; display: grid; gap: 22px; align-content: start; max-width: 1040px; width: 100%; margin: 0 auto; }
+/* room after the last row, so it too can scroll up level with the original (a 230 px canvas is the shortest row) */
+@media (min-width: 901px) { main { padding-bottom: max(40px, calc(100vh - var(--ref-top, 0px) - 230px)); } }
 .engine[hidden] { display: none; }
 .engine-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.engine-head h2 { margin: 0; font-size: 14px; }
+.engine-head h2 { margin: 0; font-size: 14px; white-space: nowrap; }
 .engine-head .sub { color: var(--muted); font-size: 11px; }
 .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px; border: 1px solid var(--line); color: var(--muted); }
 .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .pill.active { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
 .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
 .panel { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-width: 0; display: flex; flex-direction: column; }
-.panel > header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; min-height: 40px; }
-.panel > header b { font-size: 12px; }
-.panel > header .sub { color: var(--muted); font-size: 10px; }
+/* one fixed height, so both canvases in a row start level (a note wrapping to two lines would push one down) */
+.panel > header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; height: 52px; overflow: hidden; }
+.panel > header b { font-size: 12px; white-space: nowrap; }
+.panel > header .sub { color: var(--muted); font-size: 10px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .tools { margin-left: auto; display: flex; gap: 6px; }
 .tool { border: 1px solid var(--line); background: var(--panel); border-radius: 5px; padding: 3px 8px; cursor: pointer; font-size: 11px; display: inline-flex; align-items: center; gap: 4px; }
 .tool svg { width: 12px; height: 12px; }
@@ -128,6 +131,11 @@ main { padding: 12px 20px 40px; display: grid; gap: 22px; align-content: start; 
 
 /* canvases */
 .stage { position: relative; height: 230px; overflow: hidden; background: var(--stage); scrollbar-width: none; }
+/* scrolling the results comes to rest with a row's canvases level with the original's (--ref-top: app.js) */
+html { scroll-snap-type: y proximity; }
+/* (on the panel, not its canvas: overflow: hidden makes the panel a scroll container, which would claim the canvas's
+   snap point. The margin takes off its 1 px border and 52 px header, so the canvas itself lands level) */
+.panel { scroll-snap-align: start; scroll-margin-top: calc(var(--ref-top, 0px) - 53px); }
 .stage::-webkit-scrollbar { display: none; }
 .view-checker .stage {
   background: var(--stage) conic-gradient(var(--check) 25%, transparent 0 50%, var(--check) 0 75%, transparent 0) 0 0 / 16px 16px;
@@ -216,6 +224,7 @@ ul.notes { margin: 0; padding-left: 18px; color: var(--error); }
 .empty span { color: var(--muted); font-size: 11px; }
 .error { color: var(--error); padding: 0 12px; }
 @media (max-width: 900px) {
+  html { scroll-snap-type: none; } /* (the original sits above the results here: nothing to line up with) */
   .top { position: static; } /* (on a small screen the wrapped bar would cover a quarter of it) */
   .layout { grid-template-columns: 1fr; }
   .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }

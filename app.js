@@ -620,8 +620,9 @@ async function runVexelApi(gen) {
   sub.textContent = e.sub;
   for (const m of MODES) {
     delete state.results[`${e.id}-${m.id}`]; // (an earlier method's result must not stay ranked)
-    resetPanel($(`${e.id}-${m.id}`), "Vectorizing…");
+    resetPanel($(`${e.id}-${m.id}`), state.vexelMethod ? "Vectorizing…" : esc(state.vexelDown || "Loading Vexel's methods…"));
   }
+  if (!state.vexelMethod) return; // (no method list from Vexel: its reason stays in the panels)
   for (const m of MODES) {
     if (gen !== state.gen) return;
     if (await show(e, m, null)) await evaluate(`${e.id}-${m.id}`, m.id);
@@ -638,6 +639,7 @@ fetch("/api/vexel-api/methods")
     sel.disabled = false;
   })
   .catch((err) => {
+    state.vexelDown = err.message;
     $("vexel-method").innerHTML = "<option>Not running</option>";
     $("vexel-method").title = err.message;
     document.querySelectorAll('[id^="vexel-api-"] .art').forEach((a) => (a.innerHTML = `<p class="muted">${esc(err.message)}</p>`));
@@ -965,6 +967,13 @@ new ResizeObserver(sizeRef).observe($("engines"));
 // the top bar wraps onto more rows in a narrow window: the sticky sidebar sits under its real height
 const topBar = document.querySelector(".top");
 new ResizeObserver(() => document.body.style.setProperty("--top", `${topBar.offsetHeight}px`)).observe(topBar);
+// where the original's canvas sits in the window: scrolling snaps each result row's canvases to the same height.
+// (below the top bar even when the sidebar is scrolled and the original is out of view)
+const refStage = document.querySelector(".ref-stage");
+const refTop = () => document.body.style.setProperty("--ref-top", `${Math.round(Math.max(topBar.offsetHeight, refStage.getBoundingClientRect().top))}px`);
+new ResizeObserver(refTop).observe(document.querySelector(".side"));
+new ResizeObserver(refTop).observe(topBar);
+document.querySelector(".side").addEventListener("scroll", refTop, { passive: true });
 
 // panning: any canvas, the original's included (the sidebar and the results)
 const canvases = document.querySelector(".layout");

@@ -18,6 +18,10 @@ Or in Terminal, in this folder: `python3 serve.py` (Windows: `python serve.py`),
 Needs only Python 3 (for the local web server) and a browser. Use Chrome: Apex's customers use it, and image
 decoding and resizing differ a little between browsers, which changes the traced shapes.
 
+Scrolling the results comes to rest with a row's canvases level with the original's in the sidebar, so each result
+sits right beside it (gentle snapping: long score details still scroll freely; a narrow window, where the original sits
+above the results, doesn't snap).
+
 ## Apex DTP
 
 `vendor/apex/vectorize.js` and `vendor/apex/eraser.js` are Apex's own files, copied unchanged; the commit is in
