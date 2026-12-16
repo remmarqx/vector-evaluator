@@ -203,6 +203,10 @@ follows with no change here. Picking a method runs it on the current image; both
 - A result whose method ID doesn't match the one picked is refused, never scored. HTTP 422 is shown as *Input rejected
   by this method* (for example Opacity layers on art with no transparency) and isn't scored or ranked.
 - It counts in the Ranking like any engine, and its menu is hidden while names are hidden.
+- Vexel's VTracer methods **stack** their shapes (a later shape drawn over an earlier one), so the app keeps every SVG's
+  shapes in their own order. A stacked SVG can hide a second full-page shape under its background; dropping the
+  background would uncover it, so such an output has no *Background removed* result (its panel says so). For every SVG,
+  the background is the shape seen at the picture's edges.
 
 It runs as its own process on port 3001 (`VEXEL_API_URL`), next to v4-r1's server on 3000. `serve.py` starts it with
 `npm run start:api` (Windows the same) when the Vexel folder has the API built (`dist/api.js`), and stops it on exit;

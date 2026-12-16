@@ -92,7 +92,15 @@ const Edit = (() => {
     if (!reg) return null;
     const { w, h, mask, color } = reg;
     const hex = "#" + color.map((c) => c.toString(16).padStart(2, "0")).join("");
-    const picked = out.v.layers.filter((L) => dist(rgbOf(L.hex), color) < NEAR);
+    // that color's shapes, but not the page: the shape seen at all four corners is the background, which a designer
+    // recoloring the artwork wouldn't select even when it's the same color (a stacked SVG's full-page shapes under it
+    // are artwork, and stay selectable)
+    const [cx0, cy0] = out.v.crop || [0, 0], g = document.createElement("canvas").getContext("2d");
+    const corners = [[0.5, 0.5], [out.frame.w - 0.5, 0.5], [0.5, out.frame.h - 0.5], [out.frame.w - 0.5, out.frame.h - 0.5]].map(([x, y]) => [x - cx0, y - cy0]);
+    const has = (L, [x, y]) => g.isPointInPath((L.p2d ||= new Path2D(L.d)), x, y, L.rule === "evenodd" ? "evenodd" : "nonzero");
+    const tops = corners.map((pt) => out.v.layers.findLastIndex((L) => has(L, pt)));
+    const pageAt = tops.every((t) => t >= 0 && t === tops[0]) ? tops[0] : -1;
+    const picked = out.v.layers.filter((L, i) => dist(rgbOf(L.hex), color) < NEAR && i !== pageAt);
     if (!picked.length) return { score: 0, coverage: 0, spill: 0, shapes: 0, parts: reg.parts, color: hex, note: `no shape in ${hex}: the edit can't be made` };
     const [cx, cy] = out.v.crop || [0, 0];
     const svg = (recolor) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${-cx} ${-cy} ${out.frame.w} ${out.frame.h}" preserveAspectRatio="none">${

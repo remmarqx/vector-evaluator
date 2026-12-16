@@ -97,7 +97,7 @@ $("filter-count").textContent = `${METHODS.length} of ${METHODS.length}`;
 
 // ---------------------------------------------------------------- results
 function swatches(layers) {
-  return layers.map((L) => `<i class="sw" style="background:${esc(L.hex)}" title="${esc(L.hex)}"></i>`).join("");
+  return [...new Map(layers.map((L) => [L.hex, L])).values()].map((L) => `<i class="sw" style="background:${esc(L.hex)}" title="${esc(L.hex)}"></i>`).join("");
 }
 
 async function show(engine, mode, frame) {
@@ -116,7 +116,8 @@ async function show(engine, mode, frame) {
     const own = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${v.w} ${v.h}">${paths}</svg>`;
     const [cx, cy] = v.crop || [0, 0];
     panel.querySelector(".art").innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-cx} ${-cy} ${frame.w} ${frame.h}">${paths}</svg>`;
-    panel.querySelector(".colors").innerHTML = `${v.layers.length} color${v.layers.length > 1 ? "s" : ""} ${swatches(v.layers)}`;
+    const colors = new Set(v.layers.map((L) => L.hex)).size; // (a stacked SVG can have a color in several layers)
+    panel.querySelector(".colors").innerHTML = `${colors} color${colors > 1 ? "s" : ""} ${swatches(v.layers)}`;
     panel.querySelector(".stats").textContent =
       `${ms < 10000 ? `${ms} ms` : `${(ms / 1000).toFixed(0)} s`}${hit ? " (cached)" : ""} · ${(own.length / 1024).toFixed(1)} KB` + (v.background ? ` · bg ${v.background}` : "");
     panel.querySelector(".stage").classList.add("has-art");

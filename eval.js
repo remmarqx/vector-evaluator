@@ -539,7 +539,7 @@ const Eval = (() => {
     return {
       small, alphaSrc, valid, hardFails,
       edge: { dev: edgeDev },
-      color: { mean: colorMean, max: colorMax, regions, count: v.layers.length, trans },
+      color: { mean: colorMean, max: colorMax, regions, count: new Set(v.layers.map((L) => L.hex)).size, trans },
       noise: { strays, perMP, nodes },
       structure: { closed: 100, gaps, gapPx, gapAt, holesSrc, holesOut, missing, extra },
       curve: { ratio: lenRatio, lenS, lenO },

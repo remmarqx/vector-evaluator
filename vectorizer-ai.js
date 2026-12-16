@@ -191,20 +191,35 @@ const SvgEngine = (() => {
       const width = stroke && stroke !== "none" && hexOf(stroke) === hex ? (parseFloat(sw) || 1) * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) : 0;
       shapes.push({ d: p.d, hex, rule, stroke: width, b: { x: p.box[0], y: p.box[1], width: p.box[2] - p.box[0], height: p.box[3] - p.box[1] } });
     }
-    // Background removed, as Vector Metrics says (rev 42, "Vectorizer.AI benchmark"): the largest shape touching all
-    // four borders is the background, and goes. An approximation: the API has no background-removal option
+    // Background removed, as Vector Metrics says (rev 42, "Vectorizer.AI benchmark"): the shape touching all four borders
+    // that is the background goes. An approximation: the API has no background-removal option. The background is the
+    // shape seen at the edges (the topmost one there): for shapes that don't overlap (Vectorizer.AI) that's the largest one
+    // touching all four borders, as rev 42 says. A stacked SVG (VTracer) can hide another full-page shape under it, which
+    // dropping the background would uncover: there's no Background removed result for that one.
     const all4 = (b) => b.x <= vb[0] + 1 && b.y <= vb[1] + 1 && b.x + b.width >= vb[0] + vb[2] - 1 && b.y + b.height >= vb[1] + vb[3] - 1;
-    const bgShape = dropBg ? shapes.filter((s) => all4(s.b)).sort((p, q) => q.b.width * q.b.height - p.b.width * p.b.height)[0] : null;
-    const kept = bgShape ? shapes.filter((s) => s !== bgShape) : shapes;
-    // one layer per color (and fill rule). Vectorizer.AI's default shape stacking cuts each shape out of the ones
-    // below, so shapes don't overlap and their order doesn't change the picture
-    const layers = new Map();
-    for (const s of kept) {
-      const k = s.hex + s.rule + s.stroke, L = layers.get(k);
-      if (L) L.d += s.d;
-      else layers.set(k, { d: s.d, hex: s.hex, rule: s.rule, ...(s.stroke ? { stroke: s.stroke } : {}) });
+    let bgShape = null;
+    if (dropBg) {
+      const [x0, y0, x1, y1] = [vb[0] + 0.5, vb[1] + 0.5, vb[0] + vb[2] - 0.5, vb[1] + vb[3] - 0.5], mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+      const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1], [mx, y0], [mx, y1], [x0, my], [x1, my]];
+      const inside = (s, [x, y]) => css.isPointInPath((s.p2d ||= new Path2D(s.d)), x, y, s.rule === "evenodd" ? "evenodd" : "nonzero");
+      const tops = pts.map((pt) => shapes.findLastIndex((s) => inside(s, pt)));
+      const votes = tops.filter((i) => i >= 0), bg = votes.sort((a, b) => votes.filter((v) => v === b).length - votes.filter((v) => v === a).length)[0];
+      if (bg != null && all4(shapes[bg].b)) {
+        if (pts.some((pt, k) => tops[k] === bg && shapes.slice(0, bg).some((s) => inside(s, pt))))
+          throw new Error(`${who}'s SVG stacks its shapes: its background can't be dropped as one shape (another shape lies under it), so there's no Background removed result.`);
+        bgShape = shapes[bg];
+      }
     }
-    return { v: { layers: [...layers.values()], w: vb[2], h: vb[3], crop: [-vb[0], -vb[1]], background: bgShape ? bgShape.hex : null }, ms, cached, hit };
+    const kept = bgShape ? shapes.filter((s) => s !== bgShape) : shapes;
+    // shapes in the SVG's own order, a run of the same color (and fill rule) joined into one layer. Never joined across
+    // other colors: stacked SVGs (VTracer, through the Vexel API) draw shapes over each other, so order is the picture
+    const layers = [];
+    for (const s of kept) {
+      const L = layers[layers.length - 1];
+      if (L && L.hex === s.hex && L.rule === s.rule && (L.stroke || 0) === s.stroke) L.d += s.d;
+      else layers.push({ d: s.d, hex: s.hex, rule: s.rule, ...(s.stroke ? { stroke: s.stroke } : {}) });
+    }
+    return { v: { layers, w: vb[2], h: vb[3], crop: [-vb[0], -vb[1]], background: bgShape ? bgShape.hex : null }, ms, cached, hit };
   }
 
   return {
