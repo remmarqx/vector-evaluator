@@ -41,7 +41,7 @@ const Report = (() => {
       const o = {
         id, engine: e.name, benchmark: e.id === BENCH, mode: m.id === "removed" ? "Background removed" : "Background kept",
         method: e.id === "vexel-api" ? `${$("vexel-method").selectedOptions[0]?.textContent || state.vexelMethod} (ran: ${VexelApi.ran() || "?"})` : null,
-        error, ms: r?.ms ?? null, bytes: r ? new Blob([r.svg]).size : null, colors: r ? new Set(r.v.layers.map((L) => L.hex)).size : null,
+        error, ms: r?.ms ?? null, bytes: r ? new Blob([r.svg]).size : null, points: r?.points ?? null, colors: r ? new Set(r.v.layers.map((L) => L.hex)).size : null,
         accuracy: r?.vmTotal ?? null, verdict: r?.vmVerdict ?? null, vsBenchmark: r?.vmBench ?? null,
         criteria: r?.vmCrit?.map(({ id, name, weight, score }) => ({ id, name, weight, score })) ?? null,
         metrics: r?.vmRows?.map(({ id, name, score, value, limit }) => ({ id, name, score, value, limit })) ?? null,
@@ -92,7 +92,7 @@ ul{margin:4px 0;padding-left:20px}`;
     const R = o.ranking || {}, c = o.claude, ed = o.editability;
     return `<div class="out"><h3>${esc(o.engine)}${o.benchmark ? " (benchmark)" : ""} · ${esc(o.mode)}${o.method ? ` · method ${esc(o.method)}` : ""}</h3>` +
       `<p>${R.place ? `<b>Ranked ${R.place} of ${R.of}</b> · ` : ""}<b>Accuracy ${num(o.accuracy)}</b> (${esc(o.verdict || "–")}) · Visual ${num(R.visual)} · Editability ${num(R.editability)} · Combined ${num(R.combined)}` +
-      `<span class="muted"> · ${o.ms ?? "–"} ms · ${o.bytes != null ? (o.bytes / 1024).toFixed(1) + " KB" : "–"} · ${o.colors ?? "–"} colors` +
+      `<span class="muted"> · ${o.ms ?? "–"} ms · ${o.bytes != null ? (o.bytes / 1024).toFixed(1) + " KB" : "–"} · ${o.colors ?? "–"} colors${o.points != null ? ` · ${o.points.toLocaleString()} points` : ""}` +
       `${o.vsBenchmark ? ` · vs Vectorizer.AI ${o.vsBenchmark.gap > 0 ? "+" : ""}${o.vsBenchmark.gap} (${o.vsBenchmark.result})` : ""}</span></p>` +
       (o.fails ? `<p class="fail"><b>Why it fails, simply:</b></p><ul>${o.fails.simple.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` +
         `<p class="fail"><b>Technically:</b></p><ul>${o.fails.tech.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "") +

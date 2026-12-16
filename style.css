@@ -163,6 +163,12 @@ html { scroll-snap-type: y proximity; }
 .art { display: grid; place-items: center; text-align: center; }
 .art > svg { width: 100%; height: 100%; }
 .view-wireframe .art path { fill: none; stroke: var(--wire); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+/* its vector points, in Wireframe only: a dot on each, and their count across from the colors */
+.art .pts-dots { display: none; }
+.view-wireframe .art .pts-dots { display: inline; fill: none; stroke: #e11d48; stroke-width: 3.5px; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.panel > footer .pts { display: none; margin-left: auto; color: var(--muted); }
+.view-wireframe .panel > footer .pts:not(:empty) { display: inline; }
+.view-wireframe .panel > footer .pts:not(:empty) + .stats { margin-left: 10px; }
 .peek { width: calc(100% - 20px); height: calc(100% - 20px); object-fit: contain; opacity: 0; pointer-events: none; }
 .peeking .panel .stage.has-art .peek { opacity: 1; }
 .panel.wiping .peek { opacity: 1; clip-path: inset(0 calc(100% - var(--x, 50%)) 0 0); }

@@ -73,7 +73,7 @@ const engineHTML = (e, cls) => `<section class="${cls}" data-engine="${e.id}"${e
         <div class="stage"><div class="frame"><div class="art">${
           e.run ? '<p class="muted">Import an image to start.</p>' : `<div class="empty"><b>${e.name} not connected yet</b><span>Its vectorizer will run here</span></div>`
         }</div><img class="diff" alt=""><img class="spot" alt=""><img class="peek" alt=""><div class="wipe-line"></div></div></div><div class="diff-key"></div><div class="spot-key" role="status"></div>
-        <footer><span class="colors">${e.run ? "" : '<span class="muted">Awaiting vectorization run</span>'}</span><span class="stats mono">— ms · — KB</span></footer>
+        <footer><span class="colors">${e.run ? "" : '<span class="muted">Awaiting vectorization run</span>'}</span><span class="pts mono" title="Vector points (anchor points) in this SVG"></span><span class="stats mono">— ms · — KB</span></footer>
         ${e.run ? '<section class="eval" hidden></section>' : ""}
       </figure>`,
     ).join("")}</div>
@@ -100,6 +100,40 @@ function swatches(layers) {
   return [...new Map(layers.map((L) => [L.hex, L])).values()].map((L) => `<i class="sw" style="background:${esc(L.hex)}" title="${esc(L.hex)}"></i>`).join("");
 }
 
+/** a path's vector points (anchor points: where each segment ends), in its own coordinates -> [[x, y]]. A closed shape's
+ *  last segment back to its start adds no point (counted once, as a drawing program counts anchors) */
+function anchors(d) {
+  const t = d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g) || [], out = [];
+  const N = { m: 2, l: 2, t: 2, h: 1, v: 1, c: 6, s: 4, q: 4, a: 7 };
+  let i = 0, cmd = "", x = 0, y = 0, sx = 0, sy = 0, start = 0;
+  while (i < t.length) {
+    if (/[a-zA-Z]/.test(t[i])) cmd = t[i++];
+    const lc = cmd.toLowerCase(), rel = cmd === lc;
+    if (lc === "z") {
+      const last = out[out.length - 1];
+      if (out.length - start > 1 && Math.abs(last[0] - sx) < 1e-6 && Math.abs(last[1] - sy) < 1e-6) out.pop();
+      [x, y, start, cmd] = [sx, sy, out.length, ""];
+      continue;
+    }
+    const n = N[lc];
+    if (!n) { i++; continue; } // (a number with no command before it: skipped)
+    const a = t.slice(i, i + n).map(Number);
+    if (a.length < n) break;
+    i += n;
+    if (lc === "h") x = (rel ? x : 0) + a[0];
+    else if (lc === "v") y = (rel ? y : 0) + a[0];
+    else [x, y] = [(rel ? x : 0) + a[n - 2], (rel ? y : 0) + a[n - 1]];
+    if (lc === "m") { start = out.length; [sx, sy] = [x, y]; cmd = rel ? "l" : "L"; } // (a new shape; more pairs are lines)
+    out.push([x, y]);
+  }
+  return out;
+}
+{ // self-check
+  console.assert(anchors("M0 0L10 0L10 10L0 10L0 0Z").length === 4, "anchors: a closed square, the closing point counted once");
+  console.assert(anchors("M0 0 10 0 10 10z m20 0 h5 v5z").length === 6, "anchors: implicit lines, relative moves, h and v");
+  console.assert(anchors("M1 1C2 2 3 3 4 4S6 6 7 7").map((p) => p.join()).join(" ") === "1,1 4,4 7,7", "anchors: curves");
+}
+
 async function show(engine, mode, frame, live = () => true) {
   const id = `${engine.id}-${mode.id}`;
   const panel = $(id);
@@ -115,14 +149,18 @@ async function show(engine, mode, frame, live = () => true) {
     // Apex's own SVG (cropped to the art), downloaded as is; shown in the original's frame so it lines up with it
     const own = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${v.w} ${v.h}">${paths}</svg>`;
     const [cx, cy] = v.crop || [0, 0];
-    panel.querySelector(".art").innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-cx} ${-cy} ${frame.w} ${frame.h}">${paths}</svg>`;
+    // its vector points: dots over the outlines in Wireframe (one path of zero-length strokes: fast, the same size at any zoom)
+    const points = v.layers.flatMap((L) => anchors(L.d)), r2 = (n) => Math.round(n * 100) / 100;
+    const dots = `<path class="pts-dots" d="${points.map(([x, y]) => `M${r2(x)} ${r2(y)}h0`).join("")}"/>`;
+    panel.querySelector(".art").innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-cx} ${-cy} ${frame.w} ${frame.h}">${paths}${dots}</svg>`;
+    panel.querySelector(".pts").textContent = `${points.length.toLocaleString()} point${points.length === 1 ? "" : "s"}`;
     const colors = new Set(v.layers.map((L) => L.hex)).size; // (a stacked SVG can have a color in several layers)
     panel.querySelector(".colors").innerHTML = `${colors} color${colors > 1 ? "s" : ""} ${swatches(v.layers)}`;
     panel.querySelector(".stats").textContent =
       `${ms < 10000 ? `${ms} ms` : `${(ms / 1000).toFixed(0)} s`}${hit ? " (cached)" : ""} · ${(own.length / 1024).toFixed(1)} KB` + (v.background ? ` · bg ${v.background}` : "");
     panel.querySelector(".stage").classList.add("has-art");
     panel.querySelectorAll(".tool").forEach((b) => (b.disabled = false));
-    state.results[id] = { svg: own, v, frame, ms, cached, mode: mode.id, again: engine.again === false ? null : () => engine.run[mode.id](state.img) };
+    state.results[id] = { svg: own, v, frame, ms, cached, points: points.length, mode: mode.id, again: engine.again === false ? null : () => engine.run[mode.id](state.img) };
     return v;
   } catch (e) {
     if (gen === state.gen && live()) panel.querySelector(".art").innerHTML = `<p class="error">${esc(e.message)}</p>`;
@@ -696,6 +734,7 @@ function resetPanel(p, waiting) {
   p.querySelector(".art").innerHTML = `<p class="muted">${waiting}</p>`;
   p.querySelector(".colors").textContent = "";
   p.querySelector(".stats").textContent = "— ms · — KB";
+  p.querySelector(".pts").textContent = "";
   p.querySelector(".stage").classList.remove("has-art");
   p.querySelectorAll(".tool").forEach((b) => (b.disabled = true));
   p.querySelector(".eval").hidden = true;
