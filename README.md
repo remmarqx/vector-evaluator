@@ -5,10 +5,21 @@ the original, then each vectorizer's result with the background **removed** and 
 
 | Vectorizer | Status |
 |---|---|
-| Vectorizer.AI | working: the API, through `serve.py` (the benchmark) |
+| Vectorizer.AI | the benchmark: the API, through `serve.py`, shown with the original in the sidebar |
 | Apex DTP | working: `vendor/apex/` |
 | Vexel v4-r1 | working: a running Vexel server, through `serve.py` |
+| Vexel API | working: one of Vexel's current top methods, picked in its Method menu |
 | Vexel v5 | placeholder |
+
+What it does, in short (each has its own section below):
+
+- **Vector Metrics** scores every output 1-5 on 14 metrics against the best vector the original allows, with
+  benchmark parity against Vectorizer.AI. Plain-words guides: [docs/vector-metrics-in-the-app.md](docs/vector-metrics-in-the-app.md)
+  and [docs/metrics-history.md](docs/metrics-history.md).
+- **AI Assisted** adds a local text check and an automatic, blind Claude review that can only flag a result.
+- **Ranking** ranks the outputs blind: 50% accuracy, 30% Claude's visual rating, 20% a scripted editability test.
+- **Report** saves one image or a whole set for the vectorizer developers (HTML and JSON); **All reports** lists every
+  recorded import and set.
 
 ## Run it
 
@@ -297,13 +308,15 @@ Vectorizer.AI's. Vector Metrics doesn't re-run it for VM-15.
 
 ## Test images
 
-`test_sets/input/` holds the test images, one file each (PNG / JPG). Each has its known ground-truth SVG in
-`test_sets/ground_truth/` (where one exists) and its details (colors, background, what it tests) in
-`test_sets/manifest.json`. Import any of them with **Import Image…**.
+The test images aren't in this repo any more (removed in 8a2e567). They're in `~/Documents/Photos/vector test images`:
 
-- **01-19:** the images the evaluator was first tested with (shapes, colors, holes, backgrounds, JPEG, small sizes).
-- **20-30:** logos with text and thin geometry, for Typography & Micro-Text and Thin Geometry & Patterns: serif and
-  heavy wordmarks, ring text, fine print down to 10 px, tight counters, knockout and outline letters (20-24); hatching,
-  halftone dots, pinstripes and monoline strokes (25-28); a JPEG and a small copy (29-30). Their manifest entries add
-  `text` (the exact strings, for OCR), `thin_geometry` (stroke widths, pattern periods) and `profile`. Each input is
-  Chrome's render of its ground-truth SVG, with text outlined to paths.
+- **01-47:** the curated set, one file each (PNG / JPG): shapes, colors, holes, backgrounds, JPEG and small sizes
+  (01-19); wordmarks, ring text, fine print, hatching, halftone, pinstripes and monoline strokes (20-30); jersey marks,
+  soft alpha, white-on-transparent, pixel art, a favicon, a 20:1 banner, gradient mascots, thin gaps, a rough edge and
+  a dark-background JPEG (31-47). `manifest.json` gives each one's colors, background, what it tests, its text and
+  profile; `ground_truth/` holds the known SVGs where they exist; `benchmark/` a vector supplied with an input that isn't
+  ground truth (47's). The folder's own README describes every file.
+- **tests 10** and **mascots 10:** the two ten-image sets used for set reports.
+
+Import any of them with **Import Image…**, or several with **Report → A set of images…**. The sports marks are
+trademarks and image 47 is third-party: every import goes to Claude's review, so get the project owner's OK first.

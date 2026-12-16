@@ -36,8 +36,8 @@ must be judged on its own.
 ### 3. Test images (2 Dec)
 
 30 test images with known answers (ground-truth SVGs): shapes, colors, holes, backgrounds, JPEGs, tiny sizes, then
-wordmarks, fine print, hatching, halftones and thin strokes. They were later removed from this repo (8a2e567) but are
-still in git history.
+wordmarks, fine print, hatching, halftones and thin strokes. They were later moved out of this repo (8a2e567). The
+current set, 47 images plus *tests 10* and *mascots 10*, is in `~/Documents/Photos/vector test images`.
 
 **Learned:** thresholds only mean something when checked on images whose right answer is known. The calibration runs
 in the Vector Eval session (perfect versions of each vector strategy on six generated images) set the soft-edge,
@@ -150,18 +150,51 @@ but not sub-pixel accuracy, and it must stay advisory until it agrees with peopl
 **Learned:** keep the AI lane local and free while it's uncalibrated, and get the owner's approval before sending
 trademarked or third-party images to Anthropic.
 
+### 10. From a score to a ranking and reports (15-16 Dec)
+
+- **Ranking** on the team's Ranking Criterias sheet: 0.50 accuracy (the Vector Metrics score) + 0.30 blind visual
+  quality (Claude's rating) + 0.20 SVG editability. Names stay hidden until revealed, so the person ranking isn't
+  swayed by which engine made what.
+- **Editability became a scripted test** (`edit.js`), as rev 68 suggested: recolor the original's largest color area in
+  the output and see how much changes inside and outside it, and how many shapes it takes.
+- **Claude's review runs by itself** on every import, marks up to 6 fault spots on the picture, and each rubric item
+  shows where the measurements found that kind of fault.
+- **Vexel API** joined as an engine (Vexel's current top methods, picked from a menu Vexel fills), and v4-r1 runs with
+  Core ML on Apple Silicon: about 81 s instead of 386 s for a 1000 px image.
+- **Vectorizer.AI moved beside the original** as the bar, out of the method list, and now uses production's payload
+  (unlimited colors, gap filler on).
+- **Reports** for the vectorizer developers: one image or a whole set, readable and as JSON, kept in a SQLite database
+  with a Reports page.
+
+**Learned:**
+
+- Running two sets (tests 10 and mascots 10) through Apex and the Vexel API showed the app was drawing Vexel's
+  *stacked* SVGs wrongly: joining every shape of one color into one layer changes the picture where shapes overlap
+  (10% of pixels on two images). An evaluator has to draw each SVG exactly as written, or it scores its own mistake.
+- "Background" is the shape seen at the picture's edges, not just the biggest border shape; a stacked SVG can hide a
+  second full-page shape, so removing the background has no honest answer there.
+- After those fixes, over 71 scored outputs, the editability test gave low scores only where a designer would struggle
+  (190 text fragments, 20% spill, 33 JPEG fragments).
+- Accuracy alone doesn't rank engines the way people do: a good ranking also needs how it looks and how easy it is to
+  edit.
+
 ## Where we are now
 
-- The app scores every result with **Vector Metrics rev 68** (`vm.js`, the default page), with benchmark parity
-  against Vectorizer.AI under every other engine. **AI Assisted** adds the text check and the Claude review as an
-  advisory lane. `eval.js` still makes the base measurements but its own page is gone.
-- Engines: Vectorizer.AI (benchmark), Apex DTP, Vexel v4-r1. Vexel v5 is still a placeholder.
-- The live doc is rev 68, the same as the app's copy (checked 14 Dec). Everything since 4 Dec is in the working tree,
-  not yet committed.
+- The app scores every result with **Vector Metrics rev 68** (`vm.js`); the live doc is still rev 68 with the same text
+  (checked 16 Dec). **AI Assisted** adds the text check and the automatic Claude review as an advisory lane. `eval.js`
+  still makes the base measurements but its own page is gone.
+- Engines: Apex DTP, Vexel v4-r1, Vexel API (top methods), with Vectorizer.AI beside the original as the benchmark.
+  Vexel v5 is still a placeholder.
+- **Ranking** combines accuracy, Claude's visual rating and the editability test; **Reports** record every import and
+  set.
+- The work is committed on the `feature/auto-review` branch.
 - Still not measured: corners (VM-03) and thin features (VM-10); text (VM-12) only as an advisory flag. Some metrics
   are only partly measured.
-- Needs the test set, so not in the app: the set-level parity verdict, method contribution and combination tests,
-  damaged copies and the recipe check, triage of reference-error flags, and calibrating the AI lane on the 47 images.
+- Not done yet: the set-level parity verdict and release gate, method contribution and combination tests, damaged
+  copies and the recipe check, triage of reference-error flags, and calibrating the AI lane against people's ratings
+  on the 47 images.
+- Vectorizer.AI's production settings differ from the doc's benchmark capture (max 8 colors, gap filler off): the doc
+  or the app should be brought in line.
 
 ## The short version
 
@@ -175,3 +208,5 @@ trademarked or third-party images to Anthropic.
    out of the parity gap, path validity).
 7. An **AI review lane** now covers what numbers can't see, but it can only flag, never pass, until it's calibrated
    against people.
+8. The app now **ranks** outputs the way the team's sheet does (accuracy, look, editability) and **records reports**
+   for the vectorizer developers.

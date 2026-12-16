@@ -121,14 +121,22 @@ there; cost is compared in BP-5 instead.
 ### The flow, for one imported image
 
 1. **Import** an image. Each engine traces it twice: **Background removed** (M1) and **Background preserved** (M2).
-   - **Vectorizer.AI** is shown first. It is called the way Vexel calls it (as production does: unlimited colors, gap filler on) through
-     `serve.py`, which adds the API key and caches results in `.cache/` (each new image costs 1 credit). The API has
-     no background option, so "Background removed" drops its largest shape touching all four borders, the doc's rule.
+   - **Vectorizer.AI**, the benchmark, is shown **with the original** in the sidebar (switch *Original |
+     Vectorizer.AI*), not among the methods; its score shows only after **Score** is pressed. It is called with
+     production's payload (unlimited colors, gap filler on; the doc's capture still says max 8 colors, gap filler off)
+     through `serve.py`, which adds the API key and caches results in `.cache/` (each new image costs 1 credit). The
+     API has no background option, so "Background removed" drops the background shape, the doc's rule.
    - **Apex DTP** runs in the browser, the way Apex's Builder runs it.
    - **Vexel v4-r1**: `serve.py` sends the image to a Vexel server (started from the `vexel` folder next to this one
      if it isn't running), one image at a time. The model takes minutes per new image on a CPU, so its panels fill in
-     last; results are cached. "Background removed" uses the same border-shape rule as Vectorizer.AI.
+     last (about 1½ minutes on an Apple Silicon Mac with Core ML, 6-8 minutes on a CPU); results are cached.
+   - **Vexel API**: one of Vexel's current top methods per request, picked from a **Method** menu that Vexel itself
+     fills, in seconds. Never cached; a mismatched method ID is refused and an input the method rejects (HTTP 422) is
+     shown, not scored.
    - Vexel v5 is still a placeholder.
+   - **Background removed**, for every SVG, drops the shape seen at the picture's edges. Shapes are drawn in their own
+     order, because Vexel's VTracer methods stack them; a stacked SVG that hides a second full-page shape has no
+     removed result.
 2. **Measure.** `eval.js` makes the base measurements against the original. `vm.js` (`VM.measure`) builds the
    attainable reference and computes the Vector Metrics, once per result (`vmOf` in `app.js`), on first view, then
    cached. Vectorizer.AI is measured first, since the others are compared with it.
@@ -138,6 +146,8 @@ there; cost is compared in BP-5 instead.
    output of the same image and mode. Vectorizer.AI's own panel says it is the benchmark.
 5. **Explain.** The ⓘ button next to the score explains the verdict, the points lost and the parity result in plain
    words. Details can be docked to just the score.
+6. **Rank and report** (below): the Ranking combines accuracy, Claude's visual rating and an editability test, and
+   every import is recorded as a report.
 
 ### On screen
 
@@ -147,6 +157,8 @@ there; cost is compared in BP-5 instead.
 - **Intent** (Smooth / Pixel grid) is under it: Pixel grid makes VM-04 N/A, for pixel art that should keep its squares.
 - **Diff** shows where the vector differs from the original, colored by kind: missing, extra, color, or an edge moved
   by a pixel or less.
+- **Where?** next to a metric paints in pink the spots where it found faults.
+- Scrolling snaps each result row level with the original (or Vectorizer.AI) in the sidebar.
 
 ### The AI Assisted page
 
@@ -156,16 +168,50 @@ API charges). They can turn a result into **Flagged for review**, never raise it
 - **Text check (VM-12), automatic.** Tesseract reads the original and each output on this computer (`/api/ocr`; nothing
   leaves the machine). Only confident words of 2+ characters count. If the original has text and an output's words
   differ, it is flagged. Stylized lettering can be misread, which is why it flags rather than fails.
-- **Review with Claude, on a click.** `serve.py` runs `ai_review.py`, which starts Claude Code on this computer with the
-  user's Claude plan (it counts toward the plan's limits; any API-key variable is removed so it can't bill an API
-  account). Claude gets the original and every output, unlabeled and shuffled, and runs twice in opposite orders. Each
-  output gets a 1-5 rating, the six rubric scores, a rank, "same logo?", the text it reads and a plain reason. It is
-  flagged when rated under 3, possibly not the same logo, or when the two passes differ by more than 1 point. Model
-  (`claude-opus-5-5`) and prompt (`ai-review-2`) are pinned; changing either is a re-baseline. Results are cached.
+- **Claude review, automatic.** Once every engine has finished with an image, the app starts it by itself (no button;
+  *Try again* if it fails). `serve.py` runs `ai_review.py`, which starts Claude Code on this computer with the user's
+  Claude plan (it counts toward the plan's limits; any API-key variable is removed so it can't bill an API account).
+  Claude gets the original and every output, unlabeled and shuffled, and runs twice in opposite orders. Each output
+  gets a 1-5 rating, the six rubric scores, a rank, "same logo?", the text it reads, a plain reason and up to 6
+  **findings**: boxes on the picture where it sees a fault (**Where Claude sees faults**; Claude's eye, approximate).
+  Each rubric item is clickable and shows in pink where the *measurements* found that kind of fault (for example
+  stray shapes → VM-11, jagged edges → VM-04/02). It is flagged when rated under 3, possibly not the same logo, or
+  when the two passes differ by more than 1 point. Model (`claude-opus-5-5`) and prompt (`ai-review-3`) are pinned;
+  changing either is a re-baseline. Results are cached.
 - **Setup once per computer:** Tesseract and Claude Code (signed in). The app runs without them; the start scripts say
   what's missing.
-- **Before reviewing:** the sports marks are trademarks and image 47 is third-party. The Claude review sends pictures
-  to Anthropic, so get the project owner's approval first. The text check stays local.
+- **Before importing:** the review now runs on every import, so every imported image goes to Anthropic. The sports
+  marks are trademarks and image 47 is third-party: get the project owner's approval first. The text check stays
+  local.
+
+### The Ranking panel
+
+**Ranking** (top bar) ranks one image's outputs on the team's Ranking Criterias sheet, each mode apart:
+
+**combined = 0.50 × Accuracy + 0.30 × Blind visual quality + 0.20 × SVG editability** (each 0-100)
+
+- **Accuracy** is the Vector Metrics score. An output that fails Vector Metrics is marked **Fails Vector Metrics ·
+  Why?**, whatever its rank, with Simple and Technical reasons.
+- **Visual** is Claude's blind rating on the sheet's anchors (5 = 100, 4 = 80, 3 = 50, 2 = 25, 1 = 0).
+- **Editability** is the sheet's edit task, scripted (`edit.js`): the original's largest single-color area is recolored
+  in the output and the two renders compared. Scored on how much of the area changed, how much outside it changed, and
+  how many shapes it took. This is the doc's "better as a scripted check" idea (its VM-16 note), done in the app.
+- A typed 0-100 replaces Visual or Editability. Scores within 2 points share a place.
+- Names are hidden while the panel is open (Output A, B, C, shuffled per image) until **Reveal names**. Vectorizer.AI
+  is the benchmark line under the ranked methods, not ranked among them.
+
+### Reports
+
+- **Report → This image**: one page per image with every output's scores, why it fails (simple and technical), every
+  metric, Claude's review and marked picture, the AI Assisted verdict, the editability test, the Ranking, pictures of
+  where each metric found faults, and the SVG.
+- **Report → A set of images…**: runs several images through every engine and Claude's review in turn (it asks first:
+  credits and Anthropic), behind a progress window, then sums up each method and mode across the set: averages, pass
+  rate, place in the Ranking, the metrics it fails most, what's hard to edit, Claude's reasons.
+- Reports open over the app (open in a new tab, export HTML, export JSON) and carry their numbers as JSON for tools
+  and training.
+- Every import (option, on by default) and every set is recorded in `.data/reports.db` (SQLite, not in git).
+  **Report → All reports** lists Imports and Sets apart, with search, sort, archive and delete.
 
 ### Where the app differs from the doc
 
@@ -181,6 +227,10 @@ The app is a quick single-image checker in the browser, not the doc's full test 
 - VM-12 is not scored: OCR only flags on the AI Assisted page. Corners and strokes found before the median (rev 67)
   would feed VM-03 and VM-10, which are N/A here; keeping specks inside character boxes would need OCR in the recipe.
 - The AI lane isn't calibrated yet, and the reference-error triage needs the test set.
+- Vectorizer.AI runs with production's payload (unlimited colors, gap filler on), not the doc's benchmark capture
+  settings (max 8 colors, gap filler off).
+- A set report sums up a set but doesn't give the doc's parity verdict (Ahead / At parity / Behind) or the release
+  gate.
 
 ### Keeping it up to date
 
@@ -197,9 +247,13 @@ this text copy and the README.
   wrong background, broken file, clipped content…).
 - **The weakest link counts:** each criterion takes its worst check, so one bad area can't hide.
 - **Vectorizer.AI is the bar to beat:** every other engine shows how far ahead or behind it is on the same image.
-- **In the app:** import an image, Vectorizer.AI, Apex DTP and Vexel v4-r1 trace it with and without background, and
-  each result gets a score, a verdict, a parity line against Vectorizer.AI, and an ⓘ explanation.
-- **AI Assisted:** a free text check and an optional Claude review look at what numbers miss (wrong text, not the same
+- **In the app:** import an image; Apex DTP, Vexel v4-r1 and a Vexel API method trace it with and without background,
+  with Vectorizer.AI beside the original as the bar. Each result gets a score, a verdict, a parity line against
+  Vectorizer.AI, and an ⓘ explanation.
+- **Ranking:** half accuracy, 30% Claude's blind look, 20% how easy it is to recolor. Names stay hidden until you
+  reveal them.
+- **Reports:** every import and every set is saved, for the vectorizer developers.
+- **AI Assisted:** a free text check and an automatic Claude review look at what numbers miss (wrong text, not the same
   logo, looks messy). They can only flag a result, never pass it, until they're checked against people's ratings.
 - **Not yet checked by the app:** corners, thin lines and the human review; text only as a flag.
 - **To update:** run `/metric-check`.
