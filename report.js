@@ -288,7 +288,7 @@ ul{margin:4px 0;padding-left:20px}`;
         list.children[current].scrollIntoView({ block: "nearest" });
         const tick = setInterval(() => {
           const g = progress();
-          mark(current, g.reviewing ? `Claude is reviewing ${g.total} outputs…` : `Vectorizing: ${g.ready} of ${g.total} results ready`, "working");
+          mark(current, g.reviewing ? `Claude is reviewing ${g.total} outputs…` : g.ready === g.total && state.ai ? "Finishing…" : `Vectorizing: ${g.ready} of ${g.total} results ready`, "working");
           overall(g.share);
         }, 500);
         try {

@@ -49,6 +49,22 @@ an SVG never runs and it can't load anything from the web. An SVG with text, emb
 isn't read yet (convert its text to outlines). **Report → A set of images…** checks each file the same way and marks a
 refused one as an error.
 
+## Engines run side by side
+
+On import every engine starts at once (the Vectorizer.AI, Vexel API and v4-r1 calls go out while Apex traces), and each
+engine and mode is its own track: drawn and scored as soon as it's back, never waiting for another. What still waits,
+because it has to:
+- a **Background removed** result is *scored* (not fetched) after Apex's guess of the background, which it's scored
+  against: a few seconds;
+- scoring runs one result at a time, as it all runs in this page (about a second each);
+- once Vectorizer.AI's result is in, the others are scored again with it (VM-14 compares with it);
+- **Claude's review** starts when every engine has finished or given up, as it compares them all.
+
+Each engine has a time limit: Apex 1 minute, Vectorizer.AI 3, the Vexel API 200 seconds, v4-r1 15 minutes (`TIMEOUT` in
+`app.js`). Past it the panel says *Timed out: no result from … within …*, a late answer is ignored, and the report keeps
+the reason, as it does any engine's error. Images in a set still run one after another: v4-r1 traces one image at a time
+anyway, so side by side wouldn't be faster.
+
 ## Apex DTP
 
 `vendor/apex/vectorize.js` and `vendor/apex/eraser.js` are Apex's own files, copied unchanged; the commit is in

@@ -100,13 +100,13 @@ function swatches(layers) {
   return [...new Map(layers.map((L) => [L.hex, L])).values()].map((L) => `<i class="sw" style="background:${esc(L.hex)}" title="${esc(L.hex)}"></i>`).join("");
 }
 
-async function show(engine, mode, frame) {
+async function show(engine, mode, frame, live = () => true) {
   const id = `${engine.id}-${mode.id}`;
   const panel = $(id);
   const t0 = performance.now(), gen = state.gen;
   try {
     let v = await engine.run[mode.id](state.img);
-    if (gen !== state.gen) return null; // (a slow engine's result for an image since replaced)
+    if (gen !== state.gen || !live()) return null; // (a slow engine's result for an image since replaced, or past its time limit)
     let ms = Math.round(performance.now() - t0), cached = false, hit = false;
     if (v.v) ({ v, ms, cached, hit } = v); // (an API engine reports its own round trip, and whether it came from the cache)
     if (engine.ownFrame) frame = { w: v.w, h: v.h };
@@ -125,7 +125,7 @@ async function show(engine, mode, frame) {
     state.results[id] = { svg: own, v, frame, ms, cached, mode: mode.id, again: engine.again === false ? null : () => engine.run[mode.id](state.img) };
     return v;
   } catch (e) {
-    if (gen === state.gen) panel.querySelector(".art").innerHTML = `<p class="error">${esc(e.message)}</p>`;
+    if (gen === state.gen && live()) panel.querySelector(".art").innerHTML = `<p class="error">${esc(e.message)}</p>`;
     return null;
   }
 }
@@ -705,7 +705,7 @@ function resetPanel(p, waiting) {
 }
 
 // ---------------------------------------------------------------- Vexel API: one picked method, both modes from one call
-async function runVexelApi(gen) {
+async function runVexelApi(gen, bgReady = Promise.resolve()) {
   const e = ENGINES.find((x) => x.id === "vexel-api"), sub = document.querySelector('[data-engine="vexel-api"] .engine-head .sub');
   sub.textContent = e.sub;
   for (const m of MODES) {
@@ -713,10 +713,7 @@ async function runVexelApi(gen) {
     resetPanel($(`${e.id}-${m.id}`), state.vexelMethod ? "Vectorizing…" : esc(state.vexelDown || "Loading Vexel's methods…"));
   }
   if (!state.vexelMethod) return; // (no method list from Vexel: its reason stays in the panels)
-  for (const m of MODES) {
-    if (gen !== state.gen) return;
-    if (await show(e, m, null)) await evaluate(`${e.id}-${m.id}`, m.id);
-  }
+  await Promise.all(MODES.map((m) => track(e, m, gen, null, bgReady)));
   if (gen === state.gen && VexelApi.ran()) sub.textContent = `ran ${VexelApi.ran()} · fresh each time`; // (what Vexel says it ran)
   renderRank();
 }
@@ -841,59 +838,80 @@ async function load(input) {
   $("swatches").innerHTML = '<span class="muted small">Tracing…</span>';
 
   const running = ENGINES.filter((e) => e.run);
-  for (const e of running) for (const m of MODES) resetPanel($(`${e.id}-${m.id}`), state.truth ? "The imported SVG…" : e.ownFrame ? "Waiting for Apex to finish…" : "Tracing…");
+  for (const e of running) for (const m of MODES) resetPanel($(`${e.id}-${m.id}`), state.truth ? "The imported SVG…" : e.ownFrame ? "Vectorizing…" : "Tracing…");
   document.querySelectorAll(".peek").forEach((p) => (p.src = url));
   if (state.truth) return truthRun(svg, running, gen);
   const frame = DTP.Vectorize.workSize(img.naturalWidth, img.naturalHeight); // the tracer's own pixels
   // (tracing holds the page a few seconds: let "Tracing…" paint first)
   ENGINES.forEach((e) => e.run?.start?.(file)); // (the API and Vexel calls go out now, while Apex traces)
-  const apex = ENGINES.find((e) => e.id === "apex");
-  let source = null;
-  for (const m of MODES) {
-    await nextFrame();
-    const v = await show(apex, m, frame);
-    if (m.id === "removed" && v) state.bg = v.background || null; // (the source's background, as the eraser found it)
-    if (m.id === "preserved") source = v;
-    if (v) await evaluate(`${apex.id}-${m.id}`, m.id);
-  }
-  // Vectorizer.AI: its call went out above; drawn once Apex is done (the page is busy while Apex traces)
-  for (const m of MODES) {
-    $(`vectorizer-ai-${m.id}`).querySelector(".art").innerHTML = '<p class="muted">Vectorizing…</p>';
-    if (await show(ENGINES[0], m, null)) await evaluate(`vectorizer-ai-${m.id}`, m.id);
-  }
-  await runVexelApi(gen); // (seconds: before v4-r1, which takes minutes)
+  // every engine and mode on its own track: drawn and scored as soon as it's back, none waiting for another. The one wait:
+  // a Background removed result is scored against Apex's guess of the background, so its scoring (not its call) waits for it
+  let bgKnown;
+  const bgReady = new Promise((ok) => (bgKnown = ok));
+  const vx = ENGINES.find((e) => e.id === "vexel-v4r1"), vai = ENGINES.find((e) => e.id === BENCH);
+  for (const e of running) if (e.ownFrame && e.id !== "vexel-api") for (const m of MODES) $(`${e.id}-${m.id}`).querySelector(".art").innerHTML =
+    e === vx ? `<p class="muted vx-wait">${vxWait(null)}</p>` : '<p class="muted">Vectorizing…</p>';
+  const ticker = setInterval(async () => { // (v4-r1's place in Vexel's line, every 2 s while it waits: it traces one image at a time)
+    const p = await VexelV4.place();
+    if (gen === state.gen) document.querySelectorAll(`[id^="${vx.id}-"] .vx-wait`).forEach((el) => (el.textContent = vxWait(p)));
+  }, 2000);
+  const of = new Map(running.filter((e) => e.id !== "vexel-api").map((e) => [e, MODES.map((m) => track(e, m, gen, frame, bgReady, bgKnown))]));
+  const tracks = [...[...of.values()].flat(), runVexelApi(gen, bgReady)]; // (the Vexel API: both modes from one call, also re-run on a method change)
+  // VM-14 compares every output with Vectorizer.AI's: once it's in, the others are scored again with it
+  Promise.allSettled(of.get(vai) || []).then(() => queueEval(gen, () => Promise.all(Object.keys(state.results).filter((id) => !id.startsWith(BENCH)).map(renderEval))));
+  Promise.allSettled(of.get(vx) || []).then(() => clearInterval(ticker));
+  await Promise.allSettled(tracks);
+  clearInterval(ticker);
   if (gen !== state.gen) return;
-  Object.keys(state.results).forEach(renderEval); // (VM-14 compares with Vectorizer.AI's output)
-  // the source's colors: what Apex finds with nothing left out
+  autoReview(gen); // (every engine has finished: Claude's review starts by itself, as it compares them all)
+  return gen; // (this image finished; earlier returns: it didn't, or another came in)
+}
+
+// ---------------------------------------------------------------- the parallel runner: one track per engine and mode
+// seconds before an engine is given up on (serve.py's own limits are longer: Vectorizer.AI 3 min, Vexel API 10, v4-r1 30)
+const TIMEOUT = { apex: 60, [BENCH]: 180, "vexel-api": 200, "vexel-v4r1": 900 };
+const vxWait = (p) => {
+  const clock = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  return !p ? "Vexel v4-r1 is vectorizing… (about 1½ minutes for a new 1000 px image with Core ML on a Mac, 6–8 on a CPU)"
+    : p.running != null ? `Vexel v4-r1 is vectorizing this image: ${clock(p.running)} so far (a new 1000 px image takes about 1½ minutes with Core ML on a Mac, 6–8 on a CPU)`
+    : `Waiting for Vexel: ${p.ahead === 1 ? "1 image" : `${p.ahead} images`} ahead of this one, from this or another page (each takes minutes)`;
+};
+/** scoring, one at a time (it all runs in this page, so side by side would only interleave), and dropped for an old image */
+let evalChain = Promise.resolve();
+const queueEval = (gen, job) => (evalChain = evalChain.then(() => (gen === state.gen ? job() : null)).catch(() => {}));
+/** one engine's result in one mode, given up on after its time limit (shown as the panel's error, kept in the report) */
+async function timed(e, m, frame, gen) {
+  let over = false, timer;
+  const limit = TIMEOUT[e.id] ?? 300;
+  const late = new Promise((ok) => (timer = setTimeout(() => ok("late"), limit * 1000)));
+  const v = await Promise.race([show(e, m, frame, () => !over), late]);
+  clearTimeout(timer);
+  if (v !== "late") return v;
+  over = true; // shortcut: the engine's call isn't cancelled (serve.py's own limit ends it); cancel it if a slow one holds Vexel's line
+  if (gen === state.gen) $(`${e.id}-${m.id}`).querySelector(".art").innerHTML =
+    `<p class="error">Timed out: no result from ${esc(e.name)} within ${limit >= 120 ? `${limit / 60} minutes` : `${limit} seconds`}.</p>`;
+  return null;
+}
+/** a track: the result, then its score (a Background removed one after Apex's background guess) */
+async function track(e, m, gen, frame, bgReady, bgKnown) {
+  const apex = e.id === "apex";
+  if (apex) await nextFrame(); // (tracing holds the page a few seconds: let "Tracing…" paint first)
+  let v = null;
+  try {
+    v = await timed(e, m, apex ? frame : null, gen);
+  } finally {
+    if (apex && m.id === "removed") { if (gen === state.gen) state.bg = v?.background || null; bgKnown?.(); } // (the source's background, as the eraser found it)
+  }
+  if (apex && m.id === "preserved" && gen === state.gen) swatchesOf(v); // (the source's colors: what Apex finds with nothing left out)
+  if (!v || gen !== state.gen) return;
+  if (m.id === "removed" && !apex) await bgReady;
+  await queueEval(gen, () => evaluate(`${e.id}-${m.id}`, m.id));
+}
+function swatchesOf(source) {
   $("f-palette").textContent = source ? `${source.layers.length} colors` : "—";
   $("swatches").innerHTML = source
     ? source.layers.map((L) => `<span class="swatch"><i class="sw" style="background:${esc(L.hex)}"></i>${esc(L.hex)}</span>`).join("")
     : '<span class="muted small">None found</span>';
-  // Vexel v4-r1 last: it takes minutes on a CPU (and is cached by serve.py after that); compared with Vectorizer.AI's result
-  const vx = ENGINES.find((e) => e.id === "vexel-v4r1");
-  // its place in Vexel's line, every 2 s while it waits (Vexel traces one image at a time, for every page using it)
-  const clock = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
-  const waitText = (p) =>
-    !p ? "Vexel v4-r1 is vectorizing… (about 1½ minutes for a new 1000 px image with Core ML on a Mac, 6–8 on a CPU)"
-    : p.running != null ? `Vexel v4-r1 is vectorizing this image: ${clock(p.running)} so far (a new 1000 px image takes about 1½ minutes with Core ML on a Mac, 6–8 on a CPU)`
-    : `Waiting for Vexel: ${p.ahead === 1 ? "1 image" : `${p.ahead} images`} ahead of this one, from this or another page (each takes minutes)`;
-  for (const m of MODES) $(`${vx.id}-${m.id}`).querySelector(".art").innerHTML = `<p class="muted vx-wait">${waitText(null)}</p>`;
-  const tick = async () => {
-    const p = await VexelV4.place();
-    if (gen === state.gen) document.querySelectorAll(`[id^="${vx.id}-"] .vx-wait`).forEach((e) => (e.textContent = waitText(p)));
-  };
-  const timer = setInterval(tick, 2000);
-  tick();
-  try {
-    for (const m of MODES) {
-      if (gen !== state.gen) return;
-      if (await show(vx, m, null)) await evaluate(`${vx.id}-${m.id}`, m.id);
-    }
-  } finally {
-    clearInterval(timer);
-  }
-  autoReview(gen); // (every engine has finished: Claude's review starts by itself)
-  return gen; // (this image finished; earlier returns: it didn't, or another came in)
 }
 
 /** an SVG import: the truth compared with the truth. No vectorizer runs (no API call, no credit); each engine's panels
