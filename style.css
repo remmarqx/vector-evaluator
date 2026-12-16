@@ -165,6 +165,12 @@ html { scroll-snap-type: y proximity; }
 .view-wireframe .art path { fill: none; stroke: var(--wire); stroke-width: 1px; vector-effect: non-scaling-stroke; }
 /* its vector points, in Wireframe only: a dot on each, and their count across from the colors */
 .art .pts-dots { display: none; }
+/* an imported SVG: the file itself (as the browser draws it); its shapes, as the app read them, only in Wireframe */
+.art .exact-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: none; }
+.panel.truth .art .exact-art { display: block; }
+.panel.truth .art > svg { visibility: hidden; }
+.view-wireframe .panel.truth .art .exact-art { display: none; }
+.view-wireframe .panel.truth .art > svg { visibility: visible; }
 .view-wireframe .art .pts-dots { display: inline; fill: none; stroke: #e11d48; stroke-width: 3.5px; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .panel > footer .pts { display: none; margin-left: auto; color: var(--muted); }
 .view-wireframe .panel > footer .pts:not(:empty) { display: inline; }

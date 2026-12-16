@@ -46,6 +46,10 @@ const VM = (() => {
           }
       if (peak) out.push({ rgb, lab: L, share: cnt[k] / N });
     }
+    // every stable color, however small (edge blends left out, as above): a fill matching one isn't "not in the source"
+    out.stable = [];
+    for (let k = 0; k < 32768; k++) if (cnt[k]) out.stable.push({ lab: labOf(...[0, 1, 2].map((c) => Math.round(sum[3 * k + c] / cnt[k]))), n: cnt[k] });
+    out.N = N;
     return out;
   }
 
@@ -245,7 +249,7 @@ const VM = (() => {
         sub = null;
       };
       for (let i = 0; i < t.length; ) {
-        if (/[MLCZ]/i.test(t[i])) {
+        if (/^[MLCZ]$/i.test(t[i])) {
           cmd = t[i++].toUpperCase();
           if (cmd === "Z") end(true);
           continue;
@@ -300,7 +304,9 @@ const VM = (() => {
 
     // ---- geometry
     const lS = labels(px, w, h, bgRgb, pal), lR = labels(r, w, h, bgRgb, pal);
-    const ref = reference(lS, S, w, h, pal, ramp);
+    // the attainable reference: the source through the recipe (specks merged, corners rounded, colors snapped). An imported
+    // SVG is its own reference: the file itself, nothing to attain, so the recipe can't count its real small details off
+    const ref = run.truth ? { l: lS, rgb: new Uint8ClampedArray(S), band: new Uint8Array(n), texture: new Uint8Array(n) } : reference(lS, S, w, h, pal, ramp);
     met.ref = { recipe: RECIPE, texture: ref.texture.reduce((t, v) => t + v, 0) / n };
     const layers = [];
     let inter = 0, union = 0;
@@ -329,7 +335,7 @@ const VM = (() => {
 
     // boundaries at 4× (capped to 4 MP), source upsampled only as a comparison grid; distances in source px
     const k = Math.max(1, Math.min(4, Math.sqrt(4e6 / n))), W = Math.round(w * k), H = Math.round(h * k);
-    const s4 = rgbaOf(src.img, W, H), r4 = await rasterize(svgAt(W, H), W, H);
+    const r4 = await rasterize(svgAt(W, H), W, H), s4 = run.truth ? r4 : rgbaOf(src.img, W, H); // (an imported SVG at 4×: the file drawn at 4×, not its picture enlarged)
     // the reference at 4×: the upsampled upload's labels, where the recipe changed a pixel (a speck merged, a corner
     // rounded) the reference's label
     const l4 = labels(s4, W, H, bgRgb, pal), at1 = (i) => Math.min(h - 1, ((i / W) | 0) / k | 0) * w + Math.min(w - 1, (i % W) / k | 0);
@@ -356,9 +362,11 @@ const VM = (() => {
       const cl = cleanLabels(Int16Array.from(srcInk, (v) => v - 1), w, h, 2);
       for (let i = 0; i < n; i++) refInk[i] = cl[i] >= 0 ? 1 : 0;
     } else for (let i = 0; i < n; i++) refInk[i] = ref.l[i] >= 0 && !(bgLab && de76(pal[ref.l[i]].lab, bgLab) <= 10) ? 1 : 0;
-    const outSm = median(outInk, w, h, 1), lenRef = outline(refInk, w, h), lenO = outline(outSm, w, h);
+    // (an imported SVG's reference skipped the recipe, so it gets the same 3 px median as the output: like for like)
+    const refSm = run.truth ? median(refInk, w, h, 1) : refInk;
+    const outSm = median(outInk, w, h, 1), lenRef = outline(refSm, w, h), lenO = outline(outSm, w, h);
     spots["VM-04"] = { mask: mask() }; // (where the outline runs differently from the reference's)
-    for (let i = 0; i < n; i++) if (refInk[i] !== outSm[i]) spots["VM-04"].mask[i] = 1;
+    for (let i = 0; i < n; i++) if (refSm[i] !== outSm[i]) spots["VM-04"].mask[i] = 1;
     met.curve = lenRef > 0 ? { ratio: lenO / lenRef, lenRef, lenO } : null;
 
     // ---- color: per-pixel ΔE2000 at 1×, render vs reference, opaque in both, ≥ 2 px from any boundary, not texture
@@ -377,13 +385,19 @@ const VM = (() => {
     met.fid = es.length ? { mean: mean(es), p95: pct(es, 0.95) } : null;
 
     // palette: each kept dominant color against its nearest fill; fills ≥ 0.5% of the area far from every source color
-    const fills = out.v.layers.map((L) => ({ hex: L.hex, lab: labOf(...hexRgb(L.hex)), n: 0 }));
+    // (an imported SVG: its colors as the browser draws it, gradients included, not the app's reading of its shapes)
+    const fills = run.truth ? pal.filter((p) => !p.bg).map((p) => ({ hex: "#" + p.rgb.map((c) => c.toString(16).padStart(2, "0")).join(""), lab: p.lab, n: 0 }))
+      : out.v.layers.map((L) => ({ hex: L.hex, lab: labOf(...hexRgb(L.hex)), n: 0 }));
     const fillOf = new Map(fills.map((f) => [hexRgb(f.hex).join(","), f]));
     for (let i = 0; i < n; i++) if (r[4 * i + 3] === 255) { const f = fillOf.get(`${r[4 * i]},${r[4 * i + 1]},${r[4 * i + 2]}`); if (f) f.n++; }
     const kept = pal.filter((p) => !p.bg);
     const matched = kept.map((p) => ({ p, de: fills.length ? Math.min(...fills.map((f) => de2000(p.lab, f.lab))) : Infinity }));
-    const strayFills = fills.filter((f) => f.n >= n * 0.005 && Math.min(...pal.map((p) => de2000(p.lab, f.lab))) > 5);
-    const extra = fills.filter((f) => f.n > 0 && Math.min(...pal.map((p) => de2000(p.lab, f.lab))) > 5);
+    // a fill is the source's when a dominant color is within ΔE 5, or a real area of the source (solid, not an edge blend;
+    // ≥ 0.05% of it and ≥ 20 px) is: a small gray in shaded art isn't dominant, yet a vector keeping it is right
+    const inSource = (f) => Math.min(...pal.map((p) => de2000(p.lab, f.lab))) <= 5 ||
+      pal.stable.reduce((t, b) => t + (de76(b.lab, f.lab) <= 5 ? b.n : 0), 0) >= Math.max(20, pal.N * 0.0005);
+    const strayFills = fills.filter((f) => f.n >= n * 0.005 && !inSource(f));
+    const extra = fills.filter((f) => f.n > 0 && !inSource(f));
     met.pal = { worst: matched.reduce((a, b) => (b.de > (a ? a.de : -1) ? b : a), null), n: kept.length, strayFills, extra };
     // (fills the source doesn't have, and the area of a source color more than ΔE 2 from every fill)
     spots["VM-05"] = { mask: mask() };
@@ -412,7 +426,7 @@ const VM = (() => {
     const s2 = (w / out.frame.w) * (h / out.frame.h), [cx, cy] = out.v.crop || [0, 0];
     const labelOf = (hex) => { const L = labOf(...hexRgb(hex)); let best = Infinity, v = -1; pal.forEach((p, j) => { const e = de76(L, p.lab); if (e < best) (best = e), (v = p.bg ? -1 : j); }); return v; };
     const strayAt = [];
-    const strays = out.v.layers.reduce((t, L) => {
+    const strays = run.truth ? 0 : out.v.layers.reduce((t, L) => { // (an imported SVG's small shapes are the file's own, not debris)
       const v = labelOf(L.hex);
       return t + contours(L.d).filter((c) => {
         if (c.area * s2 >= 9) return false;
@@ -429,7 +443,8 @@ const VM = (() => {
     met.debris = { strays, perMP: strays / (n / 1e6), gaps: m.structure.gaps };
     spots["VM-11"] = { pts: strayAt };
     // ---- path validity (VM-09), from the path data
-    met.paths = pathIssues(out.v.layers);
+    met.paths = pathIssues(out.v.layers.filter((L) => !L.line)); // (an outline stroke is meant to be open)
+    if (run.truth) met.paths = { ...met.paths, truth: true, issues: 0, own: met.paths.issues }; // (the imported SVG is the reference: its own construction isn't held against it)
     met.paths.at.forEach(([x, y]) => spots["VM-09"].pts.push([Math.round((x + cx) * (w / out.frame.w)), Math.round((y + cy) * (h / out.frame.h))]));
     met.spots = { w, h, by: spots };
 
@@ -450,7 +465,7 @@ const VM = (() => {
     // (an API engine isn't re-run: a second run costs a credit)
     const v2 = run.again ? run.again() : null;
     const sig = (v) => v.layers.map((L) => L.hex + L.d).join("|");
-    met.run = { same: run.again ? !!v2 && sig(v2) === sig(out.v) : null, ms: run.ms, mp: n / 1e6 };
+    met.run = { same: run.again ? !!v2 && sig(v2) === sig(out.v) : null, ms: run.ms, mp: n / 1e6, truth: !!run.truth };
     return met;
   }
 
@@ -509,7 +524,9 @@ const VM = (() => {
     const pi = x.paths, issues = [pi.zero && `${pi.zero} with a zero-length segment or handle`, pi.open && `${pi.open} left open`, pi.cross && `${pi.cross} crossing itself`].filter(Boolean);
     add("VM-09", "Holes, seams and path validity", Math.min(holesOk && !x.debris.gaps ? 5 : 1, grade(pi.paths ? pi.issues / pi.paths : 0, 0, 1 / 50, 1 / 10)),
       `Holes ${ho.out} vs source ${ho.src}` + (ho.missing ? `, ${ho.missing} filled in` : "") + (ho.extra ? `, ${ho.extra} extra` : "") +
-        `; ${x.debris.gaps} gap${x.debris.gaps === 1 ? "" : "s"} between fills; ${pi.issues} of ${pi.paths} paths with issues` + (issues.length ? ` (${issues.join(", ")})` : ""),
+        `; ${x.debris.gaps} gap${x.debris.gaps === 1 ? "" : "s"} between fills; ` + (pi.truth
+          ? `the imported SVG's own paths: ${pi.own} of ${pi.paths} with issues${issues.length ? ` (${issues.join(", ")})` : ""}, not counted (it is the reference)`
+          : `${pi.issues} of ${pi.paths} paths with issues` + (issues.length ? ` (${issues.join(", ")})` : "")),
       "5: holes match, no gaps, 0 path issues · 3: no gap > 0.25 px, ≤ 1 path issue per 50 paths (provisional) · 1: a hole missing or added, visible gaps, or > 1 per 10. " +
         "Sub-pixel gaps not measured. Open paths are a hard fail only for cutter, plotter or embroidery files, not scored here.");
     add("VM-10", "Thin features and patterns", null, "Not measured: needs stroke tracing", "5: 100% continuous · 3: ≥ 95% of length, width error ≤ 0.5 px.");
@@ -529,8 +546,8 @@ const VM = (() => {
         (ref ? ` (${f(fl.segments / ref.segments)}× and ${f(fl.bytes / ref.bytes)}× Vectorizer.AI's)` : ": no reference vector to compare"),
       "5: ≤ 1.2× segments, ≤ 1.5× size · 3: ≤ 1.5×, ≤ 2× and < 2 MB · 1: > 4× segments. Reference: Vectorizer.AI's output.");
     const rn = x.run;
-    add("VM-15", "Stability and speed", rn.same === false ? 1 : rn.ms > 120000 ? 1 : rn.ms <= 30000 && rn.same ? 5 : rn.ms <= 60000 ? 3 : 2,
-      `${rn.same == null ? "Not re-run (a second run costs an API credit, or minutes)" : rn.same ? "Identical on a second run" : "Differs on a second run"}; ${f(rn.ms / 1000, 1)} s at ${f(rn.mp, 2)} MP`,
+    add("VM-15", "Stability and speed", rn.truth ? null : rn.same === false ? 1 : rn.ms > 120000 ? 1 : rn.ms <= 30000 && rn.same ? 5 : rn.ms <= 60000 ? 3 : 2,
+      rn.truth ? "N/A: the imported SVG, not vectorized" : `${rn.same == null ? "Not re-run (a second run costs an API credit, or minutes)" : rn.same ? "Identical on a second run" : "Differs on a second run"}; ${f(rn.ms / 1000, 1)} s at ${f(rn.mp, 2)} MP`,
       "Method level, not in the image score. 5: identical, ≤ 30 s · 3: identical, ≤ 60 s · 1: drift or > 120 s.");
 
     // criteria: each takes its lowest metric; N/A weight shared out

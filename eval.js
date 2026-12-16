@@ -268,7 +268,7 @@ const Eval = (() => {
     let cur = null;
     const t = d.match(/[MLCZ]|-?\d*\.?\d+(?:e-?\d+)?/gi) || [];
     for (let i = 0, cmd = null; i < t.length; ) {
-      if (/[MLCZ]/i.test(t[i])) {
+      if (/^[MLCZ]$/i.test(t[i])) {
         cmd = t[i++].toUpperCase();
         if (cmd === "Z" && cur) out.push(cur), (cur = null);
         continue;
@@ -301,6 +301,12 @@ const Eval = (() => {
    * src: { img, w, h } at native size. out: { v (the tracer's result), own (its SVG), frame (tracer pixels) }.
    * mode: "removed" | "preserved". bg: the source's background "#hex" or null.
    */
+  /** a layer as SVG: a filled shape (with a stroke in its own color, Vexel's seam closer), or an outline (line: true:
+   *  a stroke of its own color, no fill); f: the color to draw it in (the editability test recolors) */
+  const pathOf = (L, f = L.hex) => L.line
+    ? `<path d="${L.d}" fill="none" stroke="${f}" stroke-width="${L.stroke}"${L.cap ? ` stroke-linecap="${L.cap}"` : ""}${L.join ? ` stroke-linejoin="${L.join}"` : ""}/>`
+    : `<path d="${L.d}" fill="${f}"${L.rule ? ` fill-rule="${L.rule}"` : ""}${L.stroke ? ` stroke="${f}" stroke-width="${L.stroke}"` : ""}/>`;
+
   async function measure(src, out, mode, bg) {
     const { w, h } = src;
     const n = w * h;
@@ -322,9 +328,12 @@ const Eval = (() => {
     // render in the source's frame, at its native size
     const { v, frame } = out;
     const [cx, cy] = v.crop || [0, 0];
-    const paths = v.layers.map((L) => `<path d="${L.d}" fill="${L.hex}"${L.rule ? ` fill-rule="${L.rule}"` : ""}${L.stroke ? ` stroke="${L.hex}" stroke-width="${L.stroke}"` : ""}/>`).join("");
-    const svgAt = (W, H) =>
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="${-cx} ${-cy} ${frame.w} ${frame.h}" preserveAspectRatio="none">${paths}</svg>`;
+    const paths = v.layers.map((L) => pathOf(L)).join("");
+    // an imported SVG (out.exact) is measured as the file itself, drawn by the browser: every feature exactly as it shows
+    const ex = out.exact ? new DOMParser().parseFromString(out.exact, "image/svg+xml").documentElement : null;
+    const svgAt = ex
+      ? (W, H) => (ex.setAttribute("width", W), ex.setAttribute("height", H), new XMLSerializer().serializeToString(ex)) // (its own aspect, as the import drew it)
+      : (W, H) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="${-cx} ${-cy} ${frame.w} ${frame.h}" preserveAspectRatio="none">${paths}</svg>`;
     const r = await rasterize(svgAt(w, h), w, h);
     const S = over(px, bgRgb), R = over(r, bgRgb);
 
@@ -497,8 +506,9 @@ const Eval = (() => {
       );
 
     // Aspect: the vector's frame against the source's; anything outside it is clipped
-    const ratioErr = Math.abs(frame.w / frame.h / (w / h) - 1);
-    const clipped = cx < -0.5 || cy < -0.5 || cx + v.w > frame.w + 0.5 || cy + v.h > frame.h + 0.5;
+    // (an imported SVG is measured as the file itself, in its own frame: nothing stretched or clipped)
+    const ratioErr = out.exact ? 0 : Math.abs(frame.w / frame.h / (w / h) - 1);
+    const clipped = !out.exact && (cx < -0.5 || cy < -0.5 || cx + v.w > frame.w + 0.5 || cy + v.h > frame.h + 0.5);
     if (ratioErr > 0.01) hardFails.push(`Aspect ratio off by ${(ratioErr * 100).toFixed(2)}% (over 1%).`);
     if (clipped) hardFails.push("Content falls outside the viewBox (clipped).");
 
@@ -636,6 +646,6 @@ const Eval = (() => {
 
   return {
     measure, score, CRITERIA, WEIGHTS,
-    lib: { de2000, de76, labOf, rgbaOf, rasterize, distance, holes, contours, hexRgb, outline, median },
+    lib: { de2000, de76, labOf, rgbaOf, rasterize, distance, holes, contours, hexRgb, outline, median, pathOf },
   };
 })();

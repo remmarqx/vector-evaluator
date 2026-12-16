@@ -53,7 +53,7 @@ const SvgEngine = (() => {
     const num = () => Number(t[i++]);
     const curve = (x1, y1, x2, y2, ex, ey) => out.push(`C${P(x1, y1)} ${P(x2, y2)} ${P(ex, ey)}`);
     while (i < t.length) {
-      if (/[a-z]/i.test(t[i])) cmd = t[i++];
+      if (/^[a-z]$/i.test(t[i])) cmd = t[i++]; // (a whole token: "-1e-4" is a number, not a command)
       else if (!cmd || /z/i.test(cmd)) { i++; continue; } // (stray number)
       const C = cmd.toUpperCase(), ox = cmd === C ? 0 : x, oy = cmd === C ? 0 : y;
       if (C === "Z") { out.push("Z"); (x = sx), (y = sy), (prev = "Z"); continue; }
@@ -93,6 +93,7 @@ const SvgEngine = (() => {
   console.assert(absPath("m10 10 h5 v5 l-5 0 z").d === "M10 10L15 10L15 15L10 15Z", "absPath() lines are off");
   console.assert(absPath("M0 0 Q10 0 10 10").d === "M0 0C6.667 0 10 3.333 10 10", "absPath() curves are off");
   console.assert(absPath("M0 0 L1 1", [2, 0, 0, 2, 5, 0]).d === "M5 0L7 2", "absPath() transforms are off");
+  console.assert(absPath("m0 0 l1 1-1e-4 2 3 4").d === "M0 0L1 1L1 3L4 7", "absPath() reads 1e-4 as a command"); // (Inkscape writes tiny moves so)
   {
     // a half circle from (0,0) to (20,0), sweeping through (10,-10)
     const c = arc(0, 0, 10, 10, 0, 0, 1, 20, 0);
@@ -119,6 +120,7 @@ const SvgEngine = (() => {
       }
       case "polygon":
       case "polyline": return "M" + (el.getAttribute("points") || "") + "Z"; // (a filled polyline closes too)
+      case "line": return `M${n("x1")} ${n("y1")}L${n("x2")} ${n("y2")}`; // (no area: only its stroke shows)
       default: return null;
     }
   }
@@ -181,15 +183,22 @@ const SvgEngine = (() => {
     if (vb.length !== 4 || !(vb[2] > 0 && vb[3] > 0)) throw new Error(`${who}'s SVG has no size.`);
     if (root.querySelector("image, use, text")) throw new Error(`${who}'s SVG has images, references or text this app doesn't read yet.`);
     const shapes = [];
-    for (const el of root.querySelectorAll("path, rect, circle, ellipse, polygon, polyline")) {
+    for (const el of root.querySelectorAll("path, rect, circle, ellipse, polygon, polyline, line")) {
       const d = outlineOf(el);
+      if (!d || el.closest("defs, clipPath, mask")) continue;
       const { fill, rule, stroke, sw, m } = inherited(el, root);
-      if (!d || fill === "none" || el.getAttribute("fill-opacity") === "0" || el.closest("defs, clipPath, mask")) continue;
-      const p = absPath(d, m), hex = hexOf(fill);
-      // a stroke in the shape's own color (Vexel's, to close seams) widens the shape: kept, in the absolute coordinates.
-      // shortcut: a stroke of another color is left out; draw it as its own layer if an engine ever outlines in color
-      const width = stroke && stroke !== "none" && hexOf(stroke) === hex ? (parseFloat(sw) || 1) * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) : 0;
-      shapes.push({ d: p.d, hex, rule, stroke: width, b: { x: p.box[0], y: p.box[1], width: p.box[2] - p.box[0], height: p.box[3] - p.box[1] } });
+      const p = absPath(d, m), b = { x: p.box[0], y: p.box[1], width: p.box[2] - p.box[0], height: p.box[3] - p.box[1] };
+      const filled = el.localName !== "line" && fill !== "none" && el.getAttribute("fill-opacity") !== "0", hex = filled ? hexOf(fill) : null;
+      const sHex = stroke && stroke !== "none" && el.getAttribute("stroke-opacity") !== "0" ? hexOf(stroke) : null;
+      const width = sHex ? (parseFloat(sw ?? 1) || 0) * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) : 0;
+      // a stroke in the shape's own color (Vexel's, to close seams) widens the shape; a stroke of another color (an
+      // outline, a line) is its own layer over it, drawn as a stroke
+      if (filled) shapes.push({ d: p.d, hex, rule, stroke: sHex === hex ? width : 0, b });
+      if (sHex && width && sHex !== hex) {
+        const cap = el.getAttribute("stroke-linecap") || el.style?.strokeLinecap || "", join = el.getAttribute("stroke-linejoin") || el.style?.strokeLinejoin || "";
+        shapes.push({ d: p.d, hex: sHex, rule: "", stroke: width, line: true, ...(cap ? { cap } : {}), ...(join ? { join } : {}),
+          b: { x: b.x - width / 2, y: b.y - width / 2, width: b.width + width, height: b.height + width } });
+      }
     }
     // Background removed, as Vector Metrics says (rev 42, "Vectorizer.AI benchmark"): the shape touching all four borders
     // that is the background goes. An approximation: the API has no background-removal option. The background is the
@@ -201,7 +210,7 @@ const SvgEngine = (() => {
     if (dropBg) {
       const [x0, y0, x1, y1] = [vb[0] + 0.5, vb[1] + 0.5, vb[0] + vb[2] - 0.5, vb[1] + vb[3] - 0.5], mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
       const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1], [mx, y0], [mx, y1], [x0, my], [x1, my]];
-      const inside = (s, [x, y]) => css.isPointInPath((s.p2d ||= new Path2D(s.d)), x, y, s.rule === "evenodd" ? "evenodd" : "nonzero");
+      const inside = (s, [x, y]) => !s.line && css.isPointInPath((s.p2d ||= new Path2D(s.d)), x, y, s.rule === "evenodd" ? "evenodd" : "nonzero");
       const tops = pts.map((pt) => shapes.findLastIndex((s) => inside(s, pt)));
       const votes = tops.filter((i) => i >= 0), bg = votes.sort((a, b) => votes.filter((v) => v === b).length - votes.filter((v) => v === a).length)[0];
       if (bg != null && all4(shapes[bg].b)) {
@@ -216,8 +225,8 @@ const SvgEngine = (() => {
     const layers = [];
     for (const s of kept) {
       const L = layers[layers.length - 1];
-      if (L && L.hex === s.hex && L.rule === s.rule && (L.stroke || 0) === s.stroke) L.d += s.d;
-      else layers.push({ d: s.d, hex: s.hex, rule: s.rule, ...(s.stroke ? { stroke: s.stroke } : {}) });
+      if (L && L.hex === s.hex && L.rule === s.rule && (L.stroke || 0) === s.stroke && !L.line === !s.line && L.cap === s.cap && L.join === s.join) L.d += s.d;
+      else layers.push({ d: s.d, hex: s.hex, rule: s.rule, ...(s.stroke ? { stroke: s.stroke } : {}), ...(s.line ? { line: true, cap: s.cap, join: s.join } : {}) });
     }
     return { v: { layers, w: vb[2], h: vb[3], crop: [-vb[0], -vb[1]], background: bgShape ? bgShape.hex : null }, ms, cached, hit };
   }

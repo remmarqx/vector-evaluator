@@ -107,7 +107,7 @@ function anchors(d) {
   const N = { m: 2, l: 2, t: 2, h: 1, v: 1, c: 6, s: 4, q: 4, a: 7 };
   let i = 0, cmd = "", x = 0, y = 0, sx = 0, sy = 0, start = 0;
   while (i < t.length) {
-    if (/[a-zA-Z]/.test(t[i])) cmd = t[i++];
+    if (/^[a-zA-Z]$/.test(t[i])) cmd = t[i++]; // (a whole token: "-1e-4" is a number, not a command)
     const lc = cmd.toLowerCase(), rel = cmd === lc;
     if (lc === "z") {
       const last = out[out.length - 1];
@@ -132,6 +132,7 @@ function anchors(d) {
   console.assert(anchors("M0 0L10 0L10 10L0 10L0 0Z").length === 4, "anchors: a closed square, the closing point counted once");
   console.assert(anchors("M0 0 10 0 10 10z m20 0 h5 v5z").length === 6, "anchors: implicit lines, relative moves, h and v");
   console.assert(anchors("M1 1C2 2 3 3 4 4S6 6 7 7").map((p) => p.join()).join(" ") === "1,1 4,4 7,7", "anchors: curves");
+  console.assert(anchors("m0 0 l1 1-1e-4 2 3 4").length === 4, "anchors: 1e-4 is a number");
 }
 
 async function show(engine, mode, frame, live = () => true) {
@@ -145,7 +146,7 @@ async function show(engine, mode, frame, live = () => true) {
     if (v.v) ({ v, ms, cached, hit } = v); // (an API engine reports its own round trip, and whether it came from the cache)
     if (engine.ownFrame) frame = { w: v.w, h: v.h };
     if (!v.layers.length) throw new Error("Nothing traced: the image looks empty (or all background).");
-    const paths = v.layers.map((L) => `<path d="${esc(L.d)}" fill="${esc(L.hex)}"${L.rule ? ` fill-rule="${esc(L.rule)}"` : ""}${L.stroke ? ` stroke="${esc(L.hex)}" stroke-width="${L.stroke}"` : ""}/>`).join("");
+    const paths = v.layers.map((L) => Eval.lib.pathOf(L)).join(""); // (numbers and #hex only: the reader builds them)
     // Apex's own SVG (cropped to the art), downloaded as is; shown in the original's frame so it lines up with it
     const own = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${v.w} ${v.h}">${paths}</svg>`;
     const [cx, cy] = v.crop || [0, 0];
@@ -314,7 +315,7 @@ async function evaluate(id, mode) {
   box.innerHTML = '<p class="muted">Evaluating against the original…</p>';
   await nextFrame();
   try {
-    r.m = await Eval.measure(state.src, { v: r.v, own: r.svg, frame: r.frame }, mode, state.bg);
+    r.m = await Eval.measure(state.src, { v: r.v, own: r.svg, frame: r.frame, exact: r.exact }, mode, state.bg);
     r.edit = await Edit.check(state.src, { v: r.v, frame: r.frame }).catch(() => null); // (the ranking's editability)
     $(id).querySelector(".diff").src = r.m.diff.url;
     $(id).querySelector(".diff-key").innerHTML = diffKey(r.m.diff);
@@ -546,7 +547,7 @@ document.addEventListener("click", (e) => {
 /** one result's Vector Metrics measurement, made once (both its own panel and the panels that compare with it ask) */
 function vmOf(id) {
   const r = state.results[id];
-  r.vmP ||= VM.measure(state.src, { v: r.v, own: r.svg, frame: r.frame }, r.mode, r.m, { again: r.again, ms: r.ms }).then((x) => (r.vm = x));
+  r.vmP ||= VM.measure(state.src, { v: r.v, own: r.svg, frame: r.frame }, r.mode, r.m, { again: r.again, ms: r.ms, truth: !!r.exact }).then((x) => (r.vm = x));
   return r.vmP;
 }
 /** BP-1 to BP-5 as a small table above the metrics */
@@ -741,6 +742,7 @@ function resetPanel(p, waiting) {
   p.querySelector(".diff").removeAttribute("src");
   p.querySelector(".diff-key").textContent = "";
   clearSpot(p);
+  p.classList.remove("truth");
 }
 
 // ---------------------------------------------------------------- Vexel API: one picked method, both modes from one call
@@ -826,23 +828,24 @@ async function readImport(file) {
   root.setAttribute("height", h);
   if (!root.getAttribute("viewBox") && own.every((x) => x > 0)) root.setAttribute("viewBox", `0 0 ${own[0]} ${own[1]}`);
   // (an <img> draws it: its scripts never run and it can't load anything from outside; the original shows the SVG itself)
-  const svgUrl = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(doc)], { type: "image/svg+xml" }));
+  const exact = new XMLSerializer().serializeToString(doc); // (the file at its drawn size: what every panel shows and is measured as)
+  const svgUrl = URL.createObjectURL(new Blob([exact], { type: "image/svg+xml" }));
   const im = await decode(svgUrl).catch(() => { URL.revokeObjectURL(svgUrl); throw new Error(`${file.name} is an SVG the browser couldn't draw.`); });
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
-  c.getContext("2d").drawImage(im, 0, 0, w, h);
+  c.getContext("2d", { willReadFrequently: true }).drawImage(im, 0, 0, w, h); // (drawn as eval.js draws for measuring: GPU and CPU drawing differ at edges and clips)
   const png = await new Promise((ok) => c.toBlob(ok, "image/png"));
   const out = new File([png], file.name.replace(/\.svg$/i, "") + ".png", { type: "image/png" }), pngUrl = URL.createObjectURL(out);
   const img = await decode(pngUrl);
   URL.revokeObjectURL(pngUrl);
-  return { file: out, kind, url: svgUrl, img, svg: text };
+  return { file: out, kind, url: svgUrl, img, svg: text, exact };
 }
 
 async function load(input) {
-  let file, kind, url, img, svg;
+  let file, kind, url, img, svg, exact;
   try {
-    ({ file, kind, url, img, svg } = await readImport(input));
+    ({ file, kind, url, img, svg, exact } = await readImport(input));
   } catch (e) {
     $("file-text").textContent = e.message + (state.img ? ` Still showing ${state.file.name.replace(/\.png$/, "")}.` : "");
     return null;
@@ -879,7 +882,7 @@ async function load(input) {
   const running = ENGINES.filter((e) => e.run);
   for (const e of running) for (const m of MODES) resetPanel($(`${e.id}-${m.id}`), state.truth ? "The imported SVG…" : e.ownFrame ? "Vectorizing…" : "Tracing…");
   document.querySelectorAll(".peek").forEach((p) => (p.src = url));
-  if (state.truth) return truthRun(svg, running, gen);
+  if (state.truth) return truthRun(svg, exact, url, running, gen);
   const frame = DTP.Vectorize.workSize(img.naturalWidth, img.naturalHeight); // the tracer's own pixels
   // (tracing holds the page a few seconds: let "Tracing…" paint first)
   ENGINES.forEach((e) => e.run?.start?.(file)); // (the API and Vexel calls go out now, while Apex traces)
@@ -956,7 +959,7 @@ function swatchesOf(source) {
 /** an SVG import: the truth compared with the truth. No vectorizer runs (no API call, no credit); each engine's panels
  *  show the SVG as it is, in both modes (its background kept: nothing to erase from the truth), measured and scored like
  *  any output; the Ranking, Claude's review and the report follow as usual */
-async function truthRun(svg, running, gen) {
+async function truthRun(svg, exact, url, running, gen) {
   Truth.use(svg);
   state.bg = null;
   document.querySelector('[data-engine="vexel-api"] .engine-head .sub').textContent = "not run: an imported SVG isn't vectorized"; // (not the last image's "ran …")
@@ -969,7 +972,10 @@ async function truthRun(svg, running, gen) {
     if (!v) continue;
     source ||= v;
     const id = `${e.id}-${m.id}`;
-    state.results[id].mode = "preserved"; // (measured against the SVG as it is, in both modes)
+    Object.assign(state.results[id], { mode: "preserved", exact }); // (measured as the file itself, in both modes)
+    // the panel shows the file itself, drawn by the browser (every feature exactly); its shapes only in Wireframe
+    $(id).querySelector(".art").insertAdjacentHTML("afterbegin", `<img class="exact-art" alt="" src="${url}">`);
+    $(id).classList.add("truth");
     $(id).querySelector(".stats").textContent += " · the imported SVG, not vectorized";
     await evaluate(id, "preserved");
   }

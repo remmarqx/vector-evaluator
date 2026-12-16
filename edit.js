@@ -104,8 +104,7 @@ const Edit = (() => {
     if (!picked.length) return { score: 0, coverage: 0, spill: 0, shapes: 0, parts: reg.parts, color: hex, note: `no shape in ${hex}: the edit can't be made` };
     const [cx, cy] = out.v.crop || [0, 0];
     const svg = (recolor) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${-cx} ${-cy} ${out.frame.w} ${out.frame.h}" preserveAspectRatio="none">${
-      out.v.layers.map((L) => { const f = recolor && picked.includes(L) ? "#ff00ff" : L.hex;
-        return `<path d="${L.d}" fill="${f}"${L.rule ? ` fill-rule="${L.rule}"` : ""}${L.stroke ? ` stroke="${f}" stroke-width="${L.stroke}"` : ""}/>`; }).join("")}</svg>`;
+      out.v.layers.map((L) => Eval.lib.pathOf(L, recolor && picked.includes(L) ? "#ff00ff" : L.hex)).join("")}</svg>`;
     const [a, b] = await Promise.all([svgPixels(svg(false), w, h), svgPixels(svg(true), w, h)]);
     // the area grown by 1 px: an anti-aliased edge changing isn't spill
     const near = new Uint8Array(w * h);
