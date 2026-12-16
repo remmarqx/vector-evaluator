@@ -84,8 +84,9 @@ $("engines").innerHTML = METHODS.map((e) => engineHTML(e, "engine")).join("");
 $("ref-bench").innerHTML = engineHTML(ENGINES.find((e) => e.id === BENCH), "bench-engine");
 for (const m of MODES)
   $(`${BENCH}-${m.id}`).querySelector(".stage").insertAdjacentHTML("afterend",
-    `<div class="seg bench-mode" role="group" aria-label="Vectorizer.AI's result to show">${MODES.map((o) =>
-      `<button data-mode="${o.id}" aria-pressed="${o.id === m.id}">${o.id === "removed" ? "Background removed" : "Background kept"}</button>`).join("")}</div>`);
+    `<div class="bench-bar"><div class="seg bench-mode" role="group" aria-label="Vectorizer.AI's result to show">${MODES.map((o) =>
+      `<button data-mode="${o.id}" aria-pressed="${o.id === m.id}">${o.id === "removed" ? "Background removed" : "Background kept"}</button>`).join("")}</div>` +
+    `<button class="btn small bench-score" type="button" aria-expanded="false" title="Its Vector Metrics score and details">Score</button></div>`);
 $(`${BENCH}-preserved`).classList.add("on");
 
 $("filter").insertAdjacentHTML(
@@ -915,6 +916,10 @@ $("refview").addEventListener("click", (e) => {
 $("ref-bench").addEventListener("click", (e) => {
   const b = e.target.closest(".bench-mode button");
   if (b) MODES.forEach((m) => $(`${BENCH}-${m.id}`).classList.toggle("on", m.id === b.dataset.mode));
+  if (e.target.closest(".bench-score")) { // (its score and explanation stay hidden until asked for; both results alike)
+    const on = $("ref-bench").classList.toggle("show-score");
+    $("ref-bench").querySelectorAll(".bench-score").forEach((x) => x.setAttribute("aria-expanded", String(on)));
+  }
 });
 
 $("profile").addEventListener("click", (e) => {

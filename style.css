@@ -80,10 +80,12 @@ button:focus-visible, .btn:focus-within { outline: 2px solid var(--accent); outl
 /* the sidebar is as wide as the original's canvas, which app.js keeps the size of a result's canvas (--ref-w) */
 .layout { display: grid; grid-template-columns: max(260px, min(calc(var(--ref-w, 226px) + 34px), 36vw)) minmax(0, 1fr); min-height: calc(100vh - var(--top, 49px)); }
 .side {
-  position: sticky; top: var(--top, 49px); align-self: start; height: calc(100vh - var(--top, 49px)); overflow: auto;
+  position: sticky; top: var(--top, 49px); align-self: start; height: calc(100vh - var(--top, 49px)); overflow: hidden;
   display: flex; flex-direction: column; gap: 12px; padding: 16px; background: var(--panel); border-right: 1px solid var(--line);
 }
-.side > * { flex-shrink: 0; } /* (a short window scrolls the sidebar rather than squashing its sections over each other) */
+.side > *, .side-rest > * { flex-shrink: 0; } /* (a short window scrolls rather than squashing sections over each other) */
+/* only the part from Algorithm filter down scrolls: the canvas above stays where the results line up with it */
+.side > .side-rest { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; }
 .side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .label { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 .label.rule, .side-head.rule { padding-top: 12px; border-top: 1px solid var(--line); }
@@ -227,7 +229,8 @@ ul.notes { margin: 0; padding-left: 18px; color: var(--error); }
   html { scroll-snap-type: none; } /* (the original sits above the results here: nothing to line up with) */
   .top { position: static; } /* (on a small screen the wrapped bar would cover a quarter of it) */
   .layout { grid-template-columns: 1fr; }
-  .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .side { position: static; height: auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
+  .side > .side-rest { overflow: visible; }
   .keys { margin-top: 0; }
 }
 @media (prefers-reduced-motion: no-preference) { .peek { transition: opacity 0.08s; } }
@@ -281,7 +284,11 @@ body.blind .engine-head::before { content: attr(data-blind); font-weight: 600; f
 #ref-bench .panels { display: block; }
 #ref-bench .panel { border: 0; border-radius: 0; }
 #ref-bench .stage { width: min(var(--ref-w, 100%), 100%); }
-.bench-mode { display: flex; margin: 8px 10px 0; }
+.bench-bar { display: flex; gap: 8px; align-items: center; margin: 8px 10px 0; }
+.bench-mode { display: flex; flex: 1; }
+.bench-score[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+#ref-bench:not(.show-score) .eval { display: none; } /* (its score only when asked for) */
+#ref-bench .eval { max-height: 45vh; overflow: auto; } /* (its long details scroll in place: the box above never moves) */
 .bench-mode button { flex: 1; justify-content: center; }
 .rk-bench { border-top: 1px dashed var(--line); }
 .rk-bench .rk-name { font-weight: 500; }

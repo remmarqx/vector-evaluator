@@ -19,7 +19,7 @@ Needs only Python 3 (for the local web server) and a browser. Use Chrome: Apex's
 decoding and resizing differ a little between browsers, which changes the traced shapes.
 
 Scrolling the results comes to rest with a row's canvases level with the original's in the sidebar, so each result
-sits right beside it (gentle snapping: long score details still scroll freely; a narrow window, where the original sits
+sits right beside it. The sidebar's canvas never moves: only the part from Algorithm filter down scrolls (gentle snapping: long score details still scroll freely; a narrow window, where the original sits
 above the results, doesn't snap).
 
 ## Apex DTP
@@ -166,7 +166,8 @@ reference-error flags (needs the test set). `python3 ai_review.py` runs its self
 
 The benchmark, so it isn't listed among the methods: it's shown **with the original**, in the sidebar. The switch above
 the original's canvas (**Original | Vectorizer.AI**) shows Vectorizer.AI's result in its place, the same size and at the
-same height, with *Background removed / Background kept* under it, then its footer, score and **Details**. The methods'
+same height, with *Background removed / Background kept* and **Score** under it, then its footer; its score and **Details** show
+only after Score is pressed. The methods'
 results line up with it when scrolling as they do with the original. It's called the way production calls it (Nico's production payload, Dec 16):
 production mode, unlimited colors (`processing.max_colors` 0), gap filler on, SVG, nothing kept on their side. **Each new image costs 1 API
 credit**; `serve.py` caches results in `.cache/`, so importing the same image again is free.
