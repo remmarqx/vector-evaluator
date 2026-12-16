@@ -142,25 +142,49 @@ ul{margin:4px 0;padding-left:20px}`;
     const o = d.outputs.filter((x) => !x.error && !x.benchmark && x.ranking?.combined != null).sort((a, b) => b.ranking.combined - a.ranking.combined)[0];
     return o ? `${o.engine}${o.method ? ` (method ${o.method.split(" (ran")[0]})` : ""} · ${o.mode} · ${Math.round(o.ranking.combined)}` : "";
   };
-  /** every report is kept (reports/ next to serve.py) and listed on the Reports page */
-  async function save(html, reports, isSet) {
+  /** a report, recorded in the reports database (serve.py) and listed on the Reports page; kind: import or set */
+  async function save(html, reports, kind) {
+    const res = await fetch("/api/reports", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ html, kind, images: reports.map((d) => ({ name: d.image, top: top(d) })) }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+  }
+  const recordedGen = { gen: -1 }; // (the import already recorded: "This image" doesn't record it twice)
+  async function saveShown(html, reports, kind) {
     const note = $("rv-saved");
-    note.textContent = "Saving…";
+    if (kind === "import" && recordedGen.gen === state.gen) return void (note.innerHTML = `Recorded · <a href="reports.html" target="_blank" rel="noopener">All reports</a>`);
+    note.textContent = "Recording…";
     try {
-      const res = await fetch("/api/reports", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ html, set: isSet, images: reports.map((d) => ({ name: d.image, top: top(d) })) }) });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
-      note.innerHTML = `Saved · <a href="reports.html" target="_blank" rel="noopener">All reports</a>`;
+      await save(html, reports, kind);
+      if (kind === "import") recordedGen.gen = state.gen;
+      note.innerHTML = `Recorded · <a href="reports.html" target="_blank" rel="noopener">All reports</a>`;
     } catch (e) {
-      note.textContent = `Not saved: ${e.message}`;
+      note.textContent = `Not recorded: ${e.message}`;
+    }
+  }
+
+  /** an import, recorded by itself (if "Record each import" is on) once every engine and Claude's review are done */
+  const RECORD = $("report-record");
+  try { RECORD.checked = localStorage.getItem("recordImports") !== "0"; } catch {}
+  RECORD.addEventListener("change", () => { try { localStorage.setItem("recordImports", RECORD.checked ? "1" : "0"); } catch {} });
+  async function record(gen) {
+    if (!RECORD.checked || gen !== state.gen) return;
+    for (let t = 0; t < 900 && aiIds().length && (!state.ai || state.ai.status === "running" || state.aiAgain); t++) await sleep(1000); // (its review)
+    if (gen !== state.gen || recordedGen.gen === gen) return; // (another image came in, or it's recorded)
+    const chip = $("file-text"), d = await collect(true);
+    try {
+      await save(page(`Evaluator report: ${d.image}`, imageHTML(d), d), [d], "import");
+      recordedGen.gen = gen;
+      if (gen === state.gen) chip.insertAdjacentHTML("beforeend", ` <span class="mono">· recorded</span>`);
+    } catch (e) {
+      if (gen === state.gen) chip.insertAdjacentHTML("beforeend", ` <span class="mono">· not recorded: ${esc(e.message)}</span>`);
     }
   }
 
   /** a finished report, in the report page; exported only if asked */
   let shown = null;
-  function view(title, html, data, name, reports, isSet) {
+  function view(title, html, data, name, reports, kind) {
     shown = { html, data, name };
-    save(html, reports, isSet);
+    saveShown(html, reports, kind);
     $("rv-title").textContent = title;
     $("rv-frame").srcdoc = html;
     $("report-view").hidden = false;
@@ -178,7 +202,7 @@ ul{margin:4px 0;padding-left:20px}`;
   async function one() {
     if (!state.img) return alert("Import an image first.");
     const d = await collect(true);
-    view(`Report: ${d.image}`, page(`Evaluator report: ${d.image}`, imageHTML(d), d), d, `${safe(d.image)}-evaluator-report`, [d], false);
+    view(`Report: ${d.image}`, page(`Evaluator report: ${d.image}`, imageHTML(d), d), d, `${safe(d.image)}-evaluator-report`, [d], "import");
   }
 
   /** where one image stands while it runs: its results ready (measured or failed) of all, then Claude's review */
@@ -246,7 +270,7 @@ ul{margin:4px 0;padding-left:20px}`;
     if (!reports.length) return alert("No image finished, so there's no report.");
     const data = { images: reports, summary: summary(reports) };
     view(`Report: ${reports.length} image${reports.length === 1 ? "" : "s"}`, page(`Evaluator report: ${reports.length} images`, setHTML(reports), data), data,
-      `evaluator-report-${reports.length}-images-${new Date().toISOString().slice(0, 10)}`, reports, true);
+      `evaluator-report-${reports.length}-images-${new Date().toISOString().slice(0, 10)}`, reports, "set");
   }
 
   // the report page's buttons
@@ -255,7 +279,7 @@ ul{margin:4px 0;padding-left:20px}`;
   $("rv-open").addEventListener("click", () => { const u = URL.createObjectURL(new Blob([shown.html], { type: "text/html" })); window.open(u, "_blank"); setTimeout(() => URL.revokeObjectURL(u), 60000); });
   $("rv-html").addEventListener("click", () => download(`${shown.name}.html`, new Blob([shown.html], { type: "text/html" })));
   $("rv-json").addEventListener("click", () => download(`${shown.name}.json`, new Blob([JSON.stringify(shown.data, null, 1)], { type: "application/json" })));
-  return { one, set, collect, summary };
+  return { one, set, collect, summary, record };
 })();
 
 $("report-one").addEventListener("click", () => {

@@ -23,6 +23,7 @@ import select
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -31,6 +32,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(ROOT, ".cache")
@@ -406,44 +408,68 @@ def ocr(png):
     return 200, json.dumps({"words": words}).encode(), "application/json"
 
 
-REPORTS = os.path.join(ROOT, "reports")
+REPORTS_DB = os.path.join(ROOT, ".data", "reports.db")  # (a dot folder: never served as a file)
 REPORT_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
+REPORT_KINDS = ("import", "set")
+
+
+def reports_db():
+    """the reports database (SQLite: built into Python, one file); made on first use"""
+    os.makedirs(os.path.dirname(REPORTS_DB), exist_ok=True)
+    db = sqlite3.connect(REPORTS_DB, timeout=10)
+    db.execute("""CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, made TEXT NOT NULL, kind TEXT NOT NULL,
+        images TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, html TEXT NOT NULL)""")
+    return db
 
 
 def save_report(raw):
-    """a finished report, kept: reports/<id>.html (the page) and reports/<id>.json (what the Reports page lists)"""
+    """a finished report, kept: the page and what the Reports page lists ({id, made, kind, images: [{name, top}]})"""
     try:
         d = json.loads(raw)
-        html, images = d["html"], d["images"]
-        ok = (isinstance(html, str) and html.startswith("<!doctype html>") and isinstance(images, list) and 0 < len(images) <= 1000
+        html, images, kind = d["html"], d["images"], d["kind"]
+        ok = (isinstance(html, str) and html.startswith("<!doctype html>") and kind in REPORT_KINDS and isinstance(images, list)
+              and 0 < len(images) <= 1000
               and all(isinstance(i, dict) and isinstance(i.get("name"), str) and isinstance(i.get("top", ""), str) for i in images))
     except (ValueError, KeyError, TypeError):
         ok = False
     if not ok:
-        return 400, err("Send JSON: {html, images: [{name, top}]}."), "application/json"
+        return 400, err("Send JSON: {html, kind: import or set, images: [{name, top}]}."), "application/json"
     now = time.gmtime()
-    rid = time.strftime("%Y%m%d-%H%M%S-", now) + uuid.uuid4().hex[:6]
-    meta = {"id": rid, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", now), "set": bool(d.get("set")),
-            "images": [{"name": i["name"][:200], "top": i.get("top", "")[:200]} for i in images]}
-    os.makedirs(REPORTS, exist_ok=True)
-    with open(os.path.join(REPORTS, rid + ".html"), "w", encoding="utf-8") as f:
-        f.write(html)
-    with open(os.path.join(REPORTS, rid + ".json"), "w", encoding="utf-8") as f:  # (last: the list never shows a report without its page)
-        json.dump(meta, f)
+    meta = {"id": time.strftime("%Y%m%d-%H%M%S-", now) + uuid.uuid4().hex[:6], "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", now),
+            "kind": kind, "images": [{"name": i["name"][:200], "top": i.get("top", "")[:200]} for i in images], "archived": False}
+    with closing(reports_db()) as db, db:
+        db.execute("INSERT INTO reports (id, made, kind, images, html) VALUES (?, ?, ?, ?, ?)",
+                   (meta["id"], meta["made"], kind, json.dumps(meta["images"]), html))
     return 200, json.dumps(meta).encode(), "application/json"
 
 
 def list_reports():
-    out = []
-    for name in os.listdir(REPORTS) if os.path.isdir(REPORTS) else []:
-        if name.endswith(".json") and REPORT_ID.fullmatch(name[:-5]):
-            try:
-                with open(os.path.join(REPORTS, name), encoding="utf-8") as f:
-                    out.append(json.load(f))
-            except (OSError, ValueError):
-                pass  # (a damaged entry: left out, not fatal)
-    out.sort(key=lambda m: m.get("made", ""), reverse=True)
+    with closing(reports_db()) as db:
+        rows = db.execute("SELECT id, made, kind, images, archived FROM reports ORDER BY made DESC, id DESC").fetchall()
+    out = [{"id": i, "made": m, "kind": k, "images": json.loads(im), "archived": bool(a)} for i, m, k, im, a in rows]
     return 200, json.dumps(out).encode(), "application/json"
+
+
+def report_page(rid):
+    with closing(reports_db()) as db:
+        row = db.execute("SELECT html FROM reports WHERE id = ?", (rid,)).fetchone()
+    return (200, row[0].encode(), "text/html; charset=utf-8") if row else (404, err("No such report (deleted?)."), "application/json")
+
+
+def change_report(rid, raw):
+    """archive or unarchive: {"archived": true/false}; raw None deletes it for good"""
+    with closing(reports_db()) as db, db:
+        if raw is None:
+            n = db.execute("DELETE FROM reports WHERE id = ?", (rid,)).rowcount
+        else:
+            try:
+                archived = json.loads(raw)["archived"]
+            except (ValueError, KeyError, TypeError):
+                archived = None
+            if not isinstance(archived, bool):
+                return 400, err('Send JSON: {"archived": true or false}.'), "application/json"
+            n = db.execute("UPDATE reports SET archived = ? WHERE id = ?", (int(archived), rid)).rowcount
+    return (200, b"{}", "application/json") if n else (404, err("No such report."), "application/json")
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -471,6 +497,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send(200, json.dumps({"configured": bool(api_key())}).encode(), "application/json")
         if path == "/api/reports":
             return self.send(*list_reports())
+        if path.startswith("/api/reports/") and REPORT_ID.fullmatch(path[13:]):
+            return self.send(*report_page(path[13:]))
         if path == "/api/vexel-api/methods":
             return self.send(*vexel_api_methods())
         if path == "/api/vexel/queue":
@@ -478,11 +506,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send(200, json.dumps(vexel_place(job)).encode(), "application/json")
         super().do_GET()
 
+    def do_DELETE(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path.startswith("/api/reports/") and REPORT_ID.fullmatch(path[13:]):
+            return self.send(*change_report(path[13:], None))
+        self.send(404, err("Not found"), "application/json")
+
     def do_HEAD(self):
         self.do_GET()
 
     def do_POST(self):
         url = urllib.parse.urlparse(self.path)
+        rid = url.path[13:] if url.path.startswith("/api/reports/") else None
+        if rid is not None:  # (archive or unarchive one report)
+            n = int(self.headers.get("Content-Length") or 0)
+            if not REPORT_ID.fullmatch(rid) or not 0 < n <= 1000 or self.headers.get("Content-Type") != "application/json":
+                return self.send(400, err("Send JSON to /api/reports/<id>."), "application/json")
+            return self.send(*change_report(rid, self.rfile.read(n)))
         if url.path not in ("/api/vectorizer-ai", "/api/vexel", "/api/vexel-api", "/api/ai-review", "/api/ocr", "/api/reports"):
             return self.send(404, err("Not found"), "application/json")
         n = int(self.headers.get("Content-Length") or 0)

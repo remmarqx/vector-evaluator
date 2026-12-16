@@ -22,6 +22,10 @@
   .list a { color: var(--accent); text-decoration: none; }
   .list a:hover { text-decoration: underline; }
   .runs a { margin-right: 10px; white-space: nowrap; }
+  .list td.act { white-space: nowrap; text-align: right; }
+  .list tr.archived td:not(.act) { color: var(--muted); }
+  .list .del { color: var(--error); }
+  .list h2 .seg-note { font-weight: 400; font-size: 12px; margin-left: 10px; }
 </style>
 </head>
 <body>
@@ -38,21 +42,22 @@
     </tr></thead>
     <tbody id="images"></tbody>
   </table>
-  <h2>Every report</h2>
+  <h2>Every report <label class="seg-note muted"><input type="checkbox" id="show-archived"> Show archived (<span id="n-archived">0</span>)</label></h2>
   <table>
     <thead><tr><th>Date</th><th>Time</th><th>Kind</th><th>Images</th><th></th></tr></thead>
     <tbody id="reports"></tbody>
   </table>
 </main>
 <script>
-  // Every saved report (reports/ next to serve.py): by image, how often it was used and links into each report; then each report.
+  // Every recorded report (the reports database, .data/reports.db next to serve.py): by image, how often it was used and links into each report; then each report.
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const safe = (s) => s.replace(/[^\w.-]+/g, "-"); // (as report.js names each image's section)
   const date = (iso) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
   const time = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  const link = (r, name) => `reports/${r.id}.html${r.set ? `#img-${safe(name)}` : ""}`;
-  let rows = [], sort = { key: "last", dir: -1 };
+  const link = (r, name) => `/api/reports/${r.id}${r.kind === "set" ? `#img-${safe(name)}` : ""}`;
+  const kind = (r) => (r.kind === "set" ? `Set of ${r.images.length}` : "Import");
+  let all = [], rows = [], sort = { key: "last", dir: -1 };
 
   function images(list) {
     const by = new Map();
@@ -66,8 +71,8 @@
     const k = sort.key, sorted = [...rows].sort((a, b) => (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0) * sort.dir);
     $("images").innerHTML = sorted.map((g) => `<tr><td><a href="${link(g.runs[0], g.name)}" target="_blank" rel="noopener">${esc(g.name)}</a></td>` +
       `<td class="n">${g.used}</td><td class="n">${date(g.last)} · ${time(g.last)}</td><td>${esc(g.top || "–")}</td>` +
-      `<td class="runs">${g.runs.map((r) => `<a href="${link(r, g.name)}" target="_blank" rel="noopener" title="${r.set ? `In a set of ${r.images.length}` : "On its own"}">${date(r.made)} ${time(r.made)}</a>`).join("")}</td></tr>`).join("") ||
-      `<tr><td colspan="5" class="muted">No reports yet. Make one from the evaluator's Report menu.</td></tr>`;
+      `<td class="runs">${g.runs.map((r) => `<a href="${link(r, g.name)}" target="_blank" rel="noopener" title="${r.kind === "set" ? `In a set of ${r.images.length}` : "Import"}">${date(r.made)} ${time(r.made)}</a>`).join("")}</td></tr>`).join("") ||
+      `<tr><td colspan="5" class="muted">No reports yet. Import an image (with Report → Record each import on) or run a set.</td></tr>`;
     document.querySelectorAll("th[data-key]").forEach((th) => th.dataset.key === k ? th.setAttribute("aria-sort", sort.dir > 0 ? "ascending" : "descending") : th.removeAttribute("aria-sort"));
   }
   document.querySelector("thead").addEventListener("click", (e) => {
@@ -77,15 +82,43 @@
     draw();
   });
 
-  fetch("/api/reports").then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))).then((list) => {
+  // archived reports stay in the database, out of the lists until "Show archived"; deleted ones are gone
+  function show() {
+    const list = all.filter((r) => $("show-archived").checked || !r.archived), archived = all.filter((r) => r.archived).length;
     rows = images(list);
-    $("count").textContent = `${list.length} report${list.length === 1 ? "" : "s"} · ${rows.length} image${rows.length === 1 ? "" : "s"}`;
+    $("n-archived").textContent = archived;
+    $("count").textContent = `${all.length - archived} report${all.length - archived === 1 ? "" : "s"}${archived ? ` (+${archived} archived)` : ""} · ${rows.length} image${rows.length === 1 ? "" : "s"}`;
     draw();
-    $("reports").innerHTML = list.map((r) => `<tr><td class="n">${date(r.made)}</td><td class="n">${time(r.made)}</td>` +
-      `<td>${r.set ? `Set of ${r.images.length}` : "One image"}</td><td>${esc(r.images.map((i) => i.name).join(", "))}</td>` +
-      `<td><a href="reports/${r.id}.html" target="_blank" rel="noopener">Open</a></td></tr>`).join("") ||
-      `<tr><td colspan="5" class="muted">None yet.</td></tr>`;
-  }).catch((e) => { $("count").textContent = `The reports couldn't be read (${e.message}). Is serve.py running?`; });
+    $("reports").innerHTML = list.map((r) => `<tr class="${r.archived ? "archived" : ""}" data-id="${esc(r.id)}"><td class="n">${date(r.made)}</td><td class="n">${time(r.made)}</td>` +
+      `<td>${kind(r)}${r.archived ? " · archived" : ""}</td><td>${esc(r.images.map((i) => i.name).join(", "))}</td>` +
+      `<td class="act"><a href="/api/reports/${r.id}" target="_blank" rel="noopener">Open</a> ` +
+      `<button class="btn small" type="button" data-do="archive">${r.archived ? "Unarchive" : "Archive"}</button> ` +
+      `<button class="btn small del" type="button" data-do="delete">Delete</button></td></tr>`).join("") ||
+      `<tr><td colspan="5" class="muted">None${all.length ? " (all archived)" : " yet"}.</td></tr>`;
+  }
+  async function load() {
+    try {
+      const r = await fetch("/api/reports");
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      all = await r.json();
+      show();
+    } catch (e) {
+      $("count").textContent = `The reports couldn't be read (${e.message}). Is serve.py running?`;
+    }
+  }
+  $("show-archived").addEventListener("change", show);
+  $("reports").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-do]"), tr = b?.closest("tr");
+    if (!b) return;
+    const r = all.find((x) => x.id === tr.dataset.id);
+    if (b.dataset.do === "delete" && !confirm(`Delete the ${kind(r).toLowerCase()} report of ${date(r.made)} ${time(r.made)} (${r.images.map((i) => i.name).join(", ")}) for good?\n\nIt can't be undone. Archive keeps it instead.`)) return;
+    b.disabled = true;
+    const res = await fetch(`/api/reports/${r.id}`, b.dataset.do === "delete" ? { method: "DELETE" }
+      : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: !r.archived }) }).catch((x) => ({ ok: false, statusText: x.message }));
+    if (!res.ok) { b.disabled = false; return alert(`That didn't work: ${res.statusText || res.status}`); }
+    load();
+  });
+  load();
 </script>
 </body>
 </html>

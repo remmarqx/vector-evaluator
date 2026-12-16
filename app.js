@@ -797,7 +797,9 @@ async function load(file) {
 $("file").addEventListener("change", (e) => {
   const f = e.target.files[0];
   e.target.value = ""; // (the same file can be imported again)
-  if (f) load(f);
+  if (!f) return;
+  const before = state.gen, done = load(f), gen = state.gen; // (load numbers the image before its first wait)
+  if (gen !== before) done.then(() => Report.record(gen)); // (record skips it if another image came in meanwhile)
 });
 
 // ---------------------------------------------------------------- Ranking (the Ranking Criterias sheet)

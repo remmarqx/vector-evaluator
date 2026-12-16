@@ -153,10 +153,18 @@ Either way the report opens in a report page over the app, nothing downloaded: *
 (HTML)**, **Export data (JSON)** or **Close** (Esc). The page also carries its numbers as JSON in
 `<script id="evaluator-data">`, for tools and training sets.
 
-Every report is also kept, in `reports/` next to `serve.py` (not in git): the page as `<id>.html` and a small `<id>.json`
-for the list. **Report → All reports** (or http://localhost:8765/reports.html) lists them: by image (how many reports
-used it, the last one's date and time, its best method, and a link to each report, straight to that image's section in
-a set), then every report. Delete a report by deleting its two files. Images are matched by name.
+Reports are recorded in a database: `.data/reports.db` next to `serve.py` (SQLite, built into Python; not in git, and
+never served as a file). Recorded are:
+- **every import**, while **Report → Record each import** is on (it is by default): once every engine and Claude's
+  review are done, the image's full report is recorded and its name shows "· recorded". **This image** doesn't record
+  the same import twice.
+- **every set** run from **Report → A set of images…**, even one stopped early.
+
+**Report → All reports** (or http://localhost:8765/reports.html) lists them: by image (how many reports used it, the
+last one's date and time, its best method, and a link to each report, straight to that image's section in a set), then
+every report, each with **Open**, **Archive** and **Delete**. Archived reports stay in the database, out of the lists
+until **Show archived**; **Unarchive** brings one back. **Delete** asks first and can't be undone. Images are matched
+by name.
 
 ## AI Assisted
 
