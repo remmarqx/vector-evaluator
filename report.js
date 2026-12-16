@@ -15,14 +15,23 @@ const Report = (() => {
     const size = fit(MAX);
     const original = visuals ? (await paint(drawOriginal, size)).toDataURL() : null;
     const ai = state.ai?.status === "done" ? state.ai.data.results : {};
-    // the Ranking's three scores and combined score, for both modes
-    const ranked = {};
+    // the Ranking, for both modes: each method's place (a tie shares the place above, as on the Ranking panel), its three
+    // scores and combined score; the benchmark scored the same way, never placed
+    const ranked = {}, ranking = {};
+    const keep = rank.mode;
     for (const m of MODES) {
-      const keep = rank.mode;
       rank.mode = m.id;
-      for (const row of [...rankRows(), ...rankRows(true)]) ranked[row.id] = { accuracy: row.a, visual: row.v, editability: row.ed, combined: row.c };
-      rank.mode = keep;
+      let place = 0, prev = null;
+      ranking[m.id] = rankRows().map((row) => {
+        const tie = row.c != null && prev != null && prev - row.c <= TIE;
+        if (row.c != null) (place = tie ? place : place + 1), (prev = row.c);
+        return { place: row.c == null ? null : place, tie, id: row.id, engine: row.e.name, accuracy: row.a, visual: row.v, editability: row.ed, combined: row.c, fails: !!row.fail };
+      });
+      const b = rankRows(true)[0];
+      if (b) ranking[m.id].push({ place: null, benchmark: true, id: b.id, engine: b.e.name, accuracy: b.a, visual: b.v, editability: b.ed, combined: b.c, fails: !!b.fail });
+      for (const x of ranking[m.id]) ranked[x.id] = { place: x.place, of: ranking[m.id].filter((y) => !y.benchmark).length, accuracy: x.accuracy, visual: x.visual, editability: x.editability, combined: x.combined };
     }
+    rank.mode = keep;
     const outputs = [];
     for (const e of ENGINES.filter((x) => x.run)) for (const m of MODES) {
       const id = `${e.id}-${m.id}`, r = state.results[id];
@@ -37,9 +46,15 @@ const Report = (() => {
         metrics: r?.vmRows?.map(({ id, name, score, value, limit }) => ({ id, name, score, value, limit })) ?? null,
         fails: r?.vmVerdict === "Fail" ? r.vmWhy : null,
         editability: r?.edit ? { score: r.edit.score, coverage: r.edit.coverage, spill: r.edit.spill, shapes: r.edit.shapes, pieces: r.edit.parts, color: r.edit.color, note: r.edit.note } : null,
-        claude: a ? { rating: a.rating, passes: a.passes, stable: a.stable, rubric: a.rubric, sameLogo: a.same_logo, textRead: a.text_read, why: a.why } : null,
+        claude: a ? { rating: a.rating, passes: a.passes, stable: a.stable, rubric: a.rubric, sameLogo: a.same_logo, textRead: a.text_read, why: a.why,
+          rank: a.rank, findings: a.findings ?? null } : null,
+        aiAssisted: null, // (below: the AI Assisted verdict, Vector Metrics lowered by the text check and Claude's flags)
         ranking: ranked[id] || null,
       };
+      if (r?.vmVerdict) {
+        const t = await textCheck(id);
+        o.aiAssisted = { ...withAI(r.vmVerdict, a, t), textCheck: t.error ? { error: t.error } : { original: t.orig, output: t.out, differs: t.differs } };
+      }
       if (visuals && r?.m) {
         const base = await paint(drawSvg(r.m.raw.svgAt(...size)), size);
         o.picture = base.toDataURL();
@@ -51,10 +66,14 @@ const Report = (() => {
           const c = await paint((g, w, h) => { g.drawImage(base, 0, 0); g.globalAlpha = 0.85; g.drawImage(spot, 0, 0, w, h); }, size);
           o.spots.push({ metric: row.id, name: row.name, score: row.score, picture: c.toDataURL() });
         }
+        if (a?.findings?.length) { // (Claude's own marks, over the output)
+          const marks = await imgOf(claudeImage(a.findings, ...size));
+          o.claudePicture = (await paint((g, w, h) => { g.drawImage(base, 0, 0); g.drawImage(marks, 0, 0, w, h); }, size)).toDataURL();
+        }
       }
       if (r || error) outputs.push(o);
     }
-    return { image: state.name, size: [state.src.w, state.src.h], profile: state.profile, intent: state.intent, made: new Date().toISOString(), original, outputs };
+    return { image: state.name, size: [state.src.w, state.src.h], profile: state.profile, intent: state.intent, made: new Date().toISOString(), original, ranking, outputs };
   }
 
   const css = `body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;margin:24px auto;max-width:1100px;padding:0 16px;color:#16181d}
@@ -71,25 +90,39 @@ ul{margin:4px 0;padding-left:20px}`;
     if (o.error) return `<div class="out"><h3>${esc(o.engine)} · ${esc(o.mode)}</h3><p class="fail">No result: ${esc(o.error)}</p></div>`;
     const R = o.ranking || {}, c = o.claude, ed = o.editability;
     return `<div class="out"><h3>${esc(o.engine)}${o.benchmark ? " (benchmark)" : ""} · ${esc(o.mode)}${o.method ? ` · method ${esc(o.method)}` : ""}</h3>` +
-      `<p><b>Accuracy ${num(o.accuracy)}</b> (${esc(o.verdict || "–")}) · Visual ${num(R.visual)} · Editability ${num(R.editability)} · Combined ${num(R.combined)}` +
+      `<p>${R.place ? `<b>Ranked ${R.place} of ${R.of}</b> · ` : ""}<b>Accuracy ${num(o.accuracy)}</b> (${esc(o.verdict || "–")}) · Visual ${num(R.visual)} · Editability ${num(R.editability)} · Combined ${num(R.combined)}` +
       `<span class="muted"> · ${o.ms ?? "–"} ms · ${o.bytes != null ? (o.bytes / 1024).toFixed(1) + " KB" : "–"} · ${o.colors ?? "–"} colors` +
       `${o.vsBenchmark ? ` · vs Vectorizer.AI ${o.vsBenchmark.gap > 0 ? "+" : ""}${o.vsBenchmark.gap} (${o.vsBenchmark.result})` : ""}</span></p>` +
       (o.fails ? `<p class="fail"><b>Why it fails, simply:</b></p><ul>${o.fails.simple.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` +
         `<p class="fail"><b>Technically:</b></p><ul>${o.fails.tech.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "") +
       (c ? `<p><b>Claude (blind, ${c.rating} of 5${c.stable ? "" : ", its two passes disagree"}${c.sameLogo ? "" : ", may not be the same logo"}):</b> ${esc(c.why)}` +
-        `<br><span class="muted">${Object.entries(c.rubric).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")}${c.textRead ? ` · reads “${esc(c.textRead)}”` : ""}</span></p>` : "") +
+        `<br><span class="muted">${Object.entries(c.rubric).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")}${c.textRead ? ` · reads “${esc(c.textRead)}”` : ""}</span></p>` +
+        (c.findings?.length ? `<p><b>Where Claude sees faults</b> <span class="muted">(approximate)</span>:</p><ol>${c.findings.map((f) => `<li>${esc(f.fault.replace(/_/g, " "))}: ${esc(f.note)}</li>`).join("")}</ol>` : "") : "") +
+      (o.aiAssisted ? `<p><b>With AI assistance: ${esc(o.aiAssisted.verdict)}</b>${o.aiAssisted.flags.length ? `, because ${esc(o.aiAssisted.flags.join("; "))}` : ""}` +
+        `<br><span class="muted">Text check (VM-12): ${o.aiAssisted.textCheck.error ? `didn't run (${esc(o.aiAssisted.textCheck.error)})` : !o.aiAssisted.textCheck.original ? "no text in the original"
+          : `the original reads “${esc(o.aiAssisted.textCheck.original)}”, this reads “${esc(o.aiAssisted.textCheck.output || "nothing")}” (${o.aiAssisted.textCheck.differs ? "differs" : "matches"})`}</span></p>` : "") +
       (ed ? `<p><b>Editability ${ed.score}:</b> ${esc(ed.note)}</p>` : "") +
       (o.metrics ? `<details><summary>All metrics</summary><table><tr><th>Metric</th><th>Score</th><th>Measured</th></tr>${o.metrics.map((m) =>
         `<tr><td>${esc(m.id)} ${esc(m.name)}</td><td>${m.score ?? "N/A"}</td><td>${esc(m.value ?? "")}</td></tr>`).join("")}</table></details>` : "") +
       (o.picture ? `<div class="pics"><figure><img src="${o.picture}" alt=""><figcaption>The output</figcaption></figure>${(o.spots || []).map((s) =>
-        `<figure><img src="${s.picture}" alt=""><figcaption>${esc(s.metric)} ${esc(s.name)} (${s.score} of 5): where, in pink</figcaption></figure>`).join("")}</div>` : "") +
+        `<figure><img src="${s.picture}" alt=""><figcaption>${esc(s.metric)} ${esc(s.name)} (${s.score} of 5): where, in pink</figcaption></figure>`).join("")}` +
+        `${o.claudePicture ? `<figure><img src="${o.claudePicture}" alt=""><figcaption>Where Claude sees faults (numbered as above)</figcaption></figure>` : ""}</div>` : "") +
       `</div>`;
   }
 
   function imageHTML(d) {
     return `<h1 id="img-${safe(d.image)}">${esc(d.image)}</h1><p class="muted">${d.size.join(" × ")} px · ${esc(d.profile)} weights · intent ${esc(d.intent)} · ${esc(d.made)}</p>` +
       (d.original ? `<div class="pics"><figure><img src="${d.original}" alt=""><figcaption>The original</figcaption></figure></div>` : "") +
-      d.outputs.map(outputHTML).join("");
+      rankingHTML(d) + d.outputs.map(outputHTML).join("");
+  }
+
+  /** the Ranking, as on its panel: both modes, best first, the benchmark under the line */
+  function rankingHTML(d) {
+    if (!d.ranking) return "";
+    return `<h3>Ranking</h3><table><tr><th>Mode</th><th>Place</th><th>Method</th><th>Accuracy</th><th>Visual</th><th>Editability</th><th>Combined</th></tr>` +
+      MODES.map((m) => (d.ranking[m.id] || []).map((x) => `<tr><td>${m.id === "removed" ? "Background removed" : "Background kept"}</td>` +
+        `<td>${x.benchmark ? "benchmark" : x.place == null ? "–" : x.place + (x.tie ? "=" : "")}</td><td>${esc(x.engine)}${x.fails ? ' <span class="fail">fails Vector Metrics</span>' : ""}</td>` +
+        `<td>${num(x.accuracy)}</td><td>${num(x.visual)}</td><td>${num(x.editability)}</td><td><b>${num(x.combined)}</b></td></tr>`).join("")).join("") + `</table>`;
   }
 
   /** each method (and mode) across a set: averages, what fails most and where, and Claude's reasons */
@@ -97,24 +130,27 @@ ul{margin:4px 0;padding-left:20px}`;
     const by = new Map();
     for (const d of reports) for (const o of d.outputs) {
       const key = `${o.engine}${o.method ? ` (method ${o.method.split(" (ran")[0]})` : ""} · ${o.mode}`;
-      const g = by.get(key) || by.set(key, { key, n: 0, errors: [], pass: 0, acc: [], vis: [], edit: [], comb: [], fails: new Map(), lowEdit: [], why: [] }).get(key);
+      const g = by.get(key) || by.set(key, { key, n: 0, errors: [], pass: 0, acc: [], vis: [], edit: [], comb: [], places: [], firsts: 0, fails: new Map(), lowEdit: [], why: [] }).get(key);
       if (o.error) { g.errors.push(`${d.image}: ${o.error}`); continue; }
       g.n++;
       if (o.verdict && o.verdict !== "Fail") g.pass++;
+      if (o.ranking?.place) { g.places.push(o.ranking.place); if (o.ranking.place === 1) g.firsts++; }
       [["acc", o.accuracy], ["vis", o.ranking?.visual], ["edit", o.ranking?.editability], ["comb", o.ranking?.combined]].forEach(([k, v]) => v != null && g[k].push(v));
       for (const m of o.metrics || []) if (m.score != null && m.score < 3) (g.fails.get(m.id) || g.fails.set(m.id, { name: m.name, images: [] }).get(m.id)).images.push(`${d.image} (${m.score})`);
       if (o.editability && o.editability.score < 80) g.lowEdit.push(`${d.image}: ${o.editability.score}, ${o.editability.note}`);
       if (o.claude && o.claude.rating < 4) g.why.push(`${d.image} (${o.claude.rating} of 5): ${o.claude.why}`);
     }
     const mean = (a) => (a.length ? Math.round(a.reduce((s, x) => s + x, 0) / a.length) : "–");
+    const meanPlace = (a) => (a.length ? Math.round((a.reduce((s, x) => s + x, 0) / a.length) * 10) / 10 : "–");
     return [...by.values()].map((g) => ({ ...g, fails: [...g.fails].map(([id, f]) => ({ id, ...f })).sort((a, b) => b.images.length - a.images.length),
-      means: { accuracy: mean(g.acc), visual: mean(g.vis), editability: mean(g.edit), combined: mean(g.comb) } }));
+      means: { accuracy: mean(g.acc), visual: mean(g.vis), editability: mean(g.edit), combined: mean(g.comb), place: meanPlace(g.places) } }))
+      .sort((a, b) => (b.means.combined === "–" ? -1 : b.means.combined) - (a.means.combined === "–" ? -1 : a.means.combined));
   }
   function setHTML(reports) {
     const sum = summary(reports);
     return `<h1>Evaluator report: ${reports.length} image${reports.length === 1 ? "" : "s"}</h1><p class="muted">${esc(new Date().toISOString())} · ${esc(reports.map((d) => d.image).join(", "))}</p>` +
-      `<h2>Each method at a glance</h2><table><tr><th>Method · mode</th><th>Scored</th><th>Passes</th><th>Accuracy</th><th>Visual</th><th>Editability</th><th>Combined</th><th>No result</th></tr>` +
-      sum.map((g) => `<tr><td>${esc(g.key)}</td><td>${g.n}</td><td>${g.pass} of ${g.n}</td><td>${g.means.accuracy}</td><td>${g.means.visual}</td><td>${g.means.editability}</td><td>${g.means.combined}</td><td>${g.errors.length}</td></tr>`).join("") + `</table>` +
+      `<h2>Each method at a glance</h2><table><tr><th>Method · mode</th><th>Scored</th><th>Passes</th><th>Mean place</th><th>Ranked 1st</th><th>Accuracy</th><th>Visual</th><th>Editability</th><th>Combined</th><th>No result</th></tr>` +
+      sum.map((g) => `<tr><td>${esc(g.key)}</td><td>${g.n}</td><td>${g.pass} of ${g.n}</td><td>${g.means.place}</td><td>${g.firsts}</td><td>${g.means.accuracy}</td><td>${g.means.visual}</td><td>${g.means.editability}</td><td>${g.means.combined}</td><td>${g.errors.length}</td></tr>`).join("") + `</table>` +
       `<h2>Where each method fails, most often first</h2>` +
       sum.map((g) => `<h3>${esc(g.key)}</h3>` +
         (g.fails.length ? `<ul>${g.fails.slice(0, 8).map((f) => `<li><b>${esc(f.id)} ${esc(f.name)}</b>: under 3 on ${f.images.length} of ${g.n} (${esc(f.images.join(", "))})${SEE[f.id] ? ` <span class="muted">${esc(SEE[f.id])}</span>` : ""}</li>`).join("")}</ul>` : g.n ? `<p class="muted">No metric under 3.</p>` : "") +
@@ -138,14 +174,18 @@ ul{margin:4px 0;padding-left:20px}`;
   const stay = (e) => { e.preventDefault(); e.returnValue = ""; };
 
   /** an image's best method (not the benchmark), on the Ranking's combined score */
-  const top = (d) => {
-    const o = d.outputs.filter((x) => !x.error && !x.benchmark && x.ranking?.combined != null).sort((a, b) => b.ranking.combined - a.ranking.combined)[0];
-    return o ? `${o.engine}${o.method ? ` (method ${o.method.split(" (ran")[0]})` : ""} · ${o.mode} · ${Math.round(o.ranking.combined)}` : "";
+  const best = (d) => d.outputs.filter((x) => !x.error && !x.benchmark && x.ranking?.combined != null).sort((a, b) => b.ranking.combined - a.ranking.combined)[0];
+  const top = (d) => { const o = best(d); return o ? `${o.engine}${o.method ? ` (method ${o.method.split(" (ran")[0]})` : ""} · ${o.mode} · ${Math.round(o.ranking.combined)}` : ""; };
+  /** the report's best, for the Reports page: an import's best output; a set's method with the best mean combined score */
+  const bestOf = (reports, kind) => {
+    if (kind === "import") return top(reports[0]);
+    const g = summary(reports).find((x) => !x.benchmark && x.means.combined !== "–" && !/Vectorizer\.AI/.test(x.key));
+    return g ? `${g.key} · mean ${g.means.combined} · 1st on ${g.firsts} of ${reports.length}` : "";
   };
   /** a report, recorded in the reports database (serve.py) and listed on the Reports page; kind: import or set */
   async function save(html, reports, kind) {
     const res = await fetch("/api/reports", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ html, kind, images: reports.map((d) => ({ name: d.image, top: top(d) })) }) });
+      body: JSON.stringify({ html, kind, best: bestOf(reports, kind), images: reports.map((d) => ({ name: d.image, top: top(d), score: best(d)?.ranking.combined ?? null })) }) });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
   }
   const recordedGen = { gen: -1 }; // (the import already recorded: "This image" doesn't record it twice)

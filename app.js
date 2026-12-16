@@ -197,7 +197,40 @@ function spotImage(sp, w, h) {
   rings.slice(0, 200).forEach(([x, y, r]) => { g.beginPath(); g.arc(x, y, Math.max(r * 1.3, big / 40), 0, 2 * Math.PI); g.stroke(); });
   return { url: c.toDataURL(), count, rings: rings.length };
 }
-// Claude's rubric (AI Assisted) has no locations of its own: each item shows where the measurements found that kind of fault
+/** Claude's own findings: the picture darkened except inside its boxes, each outlined in pink and numbered */
+function claudeImage(findings, w, h) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d"), big = Math.max(w, h), box = (f) => [f.x * w, f.y * h, f.w * w, f.h * h];
+  g.fillStyle = "rgba(12, 12, 16, 0.55)";
+  g.fillRect(0, 0, w, h);
+  findings.forEach((f) => g.clearRect(...box(f)));
+  g.lineWidth = Math.max(2, big / 250);
+  g.font = `bold ${Math.max(12, Math.round(big / 28))}px system-ui, sans-serif`;
+  g.textBaseline = "top";
+  // (findings on the same place share one box, labeled with all their numbers)
+  const same = new Map(), labels = [];
+  findings.forEach((f, i) => { const k = box(f).map(Math.round).join(","); same.set(k, [...(same.get(k) || []), i + 1]); });
+  [...same.values()].forEach((nums) => {
+    const f = findings[nums[0] - 1], [x, y, bw, bh] = box(f), t = nums.join(", "), pad = g.lineWidth * 2, tw = g.measureText(t).width + pad * 2, th = Math.max(12, big / 28) + pad;
+    g.strokeStyle = "#ff006e";
+    g.strokeRect(x, y, bw, bh);
+    // its number, just above the box (inside it when the box is at the top), moved right past any label already there
+    let lx = x;
+    const ly = Math.max(0, y - th);
+    while (labels.some(([ax, ay, aw]) => Math.abs(ay - ly) < th && lx < ax + aw && ax < lx + tw)) lx = labels.filter(([ax, ay, aw]) => Math.abs(ay - ly) < th && lx < ax + aw && ax < lx + tw).reduce((m, [ax, , aw]) => Math.max(m, ax + aw + 2), lx);
+    labels.push([lx, ly, tw]);
+    g.fillStyle = "#ff006e";
+    g.fillRect(lx, ly, tw, th);
+    g.fillStyle = "#fff";
+    g.fillText(t, lx + pad, ly + pad / 2);
+  });
+  return c.toDataURL();
+}
+const claudeOf = (id) => { const a = state.ai?.status === "done" && state.ai.data.results[id]; return a && !a.error ? a : null; };
+const findingsKey = (fs) => fs.map((f, i) => `<span><b>${i + 1}</b> ${esc(AI_RUBRIC[f.fault] || f.fault)}: ${esc(f.note)}</span>`).join(" · ");
+// Claude's rubric items show where the measurements found that kind of fault (Claude's own marks: the "claude" spot)
 const AI_RUBRIC = { smudges: "Smudges", stray_shapes: "Stray shapes", color_bleed: "Color bleed", jagged_edges: "Jagged edges", broken_borders: "Broken borders", professional: "Professionally drawn" };
 const AI_SPOTS = { smudges: ["VM-06", "VM-07"], stray_shapes: ["VM-11"], color_bleed: ["VM-05", "VM-01"], jagged_edges: ["VM-04", "VM-02"],
   broken_borders: ["VM-09", "VM-02"], professional: ["VM-01", "VM-02", "VM-04", "VM-05", "VM-06", "VM-07", "VM-09", "VM-11"] };
@@ -214,6 +247,15 @@ function spotsOf(r, key) {
 }
 
 function showSpot(panel, id, metric) {
+  if (metric === "claude") {
+    const r = state.results[id], fs = claudeOf(id)?.findings || [];
+    panel.querySelector(".spot").src = claudeImage(fs, r.vm.spots.w, r.vm.spots.h);
+    panel.classList.add("spotting");
+    panel.querySelectorAll(".spot-btn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.spot === metric)));
+    panel.querySelector(".spot-key").innerHTML = `<span><b>Where Claude sees faults</b> (boxed in pink, approximate: Claude's eye, not a measurement):</span> ${findingsKey(fs)} ` +
+      `<button class="btn small spot-off" type="button">Clear</button>`;
+    return;
+  }
   const r = state.results[id], sp = spotsOf(r, metric), ai = metric.startsWith("ai:"), row = !ai && r.vmRows.find((x) => x.id === metric);
   const { url, count, rings } = spotImage(sp, r.vm.spots.w, r.vm.spots.h);
   panel.querySelector(".spot").src = url;
@@ -441,6 +483,8 @@ async function renderAI(id) {
       `<p><b>Claude rates it ${a.rating.toFixed(1)} of 5</b> · ranked ${a.rank == null ? "—" : a.rank.toFixed(1)} of ${ai.data.count}` +
       ` · ${a.stable ? "both passes agree" : "unstable"} · ${a.same_logo ? "same logo" : "may not be the same logo"}</p>` +
       `<p>${esc(a.why)}</p>` +
+      (a.findings?.length ? `<p><button class="btn small spot-btn" type="button" data-spot="claude" aria-pressed="false" title="Show the places Claude marked on this output">Where Claude sees faults (${a.findings.length})</button></p>`
+        : a.findings ? `<p class="muted small">Claude marked no faults on this output.</p>` : "") +
       // (each item a Where? of its own, when the measurements found anything of that kind)
       `<div class="ai-rubric">${Object.entries(AI_RUBRIC).map(([k, t]) => hasSpots(spotsOf(r, `ai:${k}`))
         ? `<button class="chip small spot-btn ai-where" type="button" data-spot="ai:${k}" aria-pressed="false" title="Show where on the picture: where the measurements found this kind of fault">${t} ${a.rubric[k].toFixed(1)}</button>`

@@ -1,6 +1,7 @@
 """Vector Metrics' AI-assisted review (rev 68): a second, advisory lane next to the metrics. Claude sees the original
 and every output, unlabeled and shuffled (Vectorizer.AI's too), rates each 1-5 on a fixed rubric, says whether it is
-still the same logo, reads its text (for VM-12) and says in plain words what is wrong. It runs twice, the second time
+still the same logo, reads its text (for VM-12), says in plain words what is wrong and marks where (up to MAX_FINDINGS
+boxes per output, from the first pass: Claude's own findings, shown on the canvas; approximate, not measured). It runs twice, the second time
 with the outputs in reverse order; a rating that moves by more than TOLERANCE between the two is marked unstable.
 It runs Claude Code on this computer, signed in with the user's Claude plan: no API key and no API charges (it counts
 toward the plan's usage limits). Any API-key variable is removed before starting it, so it can't fall back to API billing.
@@ -16,9 +17,11 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 MODEL = "claude-opus-5-5"
-PROMPT_VERSION = "ai-review-2"  # (2: run through Claude Code, pictures read from files)
+PROMPT_VERSION = "ai-review-3"  # (2: run through Claude Code, pictures read from files; 3: findings, with boxes)
 TOLERANCE = 1  # (rating points between the two passes)
 RUBRIC = ["smudges", "stray_shapes", "color_bleed", "jagged_edges", "broken_borders", "professional"]
+FAULTS = RUBRIC[:5]  # (the ones with a place on the picture)
+MAX_FINDINGS = 6
 
 PROMPT = """You are judging raster-to-vector conversions of a logo, blind. The picture files are in the current folder:
 original.png is the original upload; output-A.png, output-B.png and so on are vector outputs from different vectorizers,
@@ -36,6 +39,9 @@ Then give an overall rating from 1 to 5 (5 = indistinguishable in quality from a
 same_logo: false if a viewer could mistake it for a different logo (missing or changed parts, wrong text, wrong shapes).
 text_read: the exact text you can read in the output, or "" if it has none.
 why: one or two plain sentences, for someone who isn't technical, on the main thing wrong (or "Looks right." if nothing).
+findings: where you see the faults, at most 6, worst first ([] if none): fault (smudges, stray_shapes, color_bleed,
+jagged_edges or broken_borders), a box around the place on that output's picture as fractions of its width and height
+(x and y of the box's top-left corner, w and h its size, each from 0 to 1), and note: a few plain words on what is wrong there.
 Finally rank all outputs best first by their letters. A background left in or removed is not a fault on its own."""
 
 SCHEMA = {
@@ -52,8 +58,15 @@ SCHEMA = {
                     "same_logo": {"type": "boolean"},
                     "text_read": {"type": "string"},
                     "why": {"type": "string"},
+                    "findings": {"type": "array", "maxItems": MAX_FINDINGS, "items": {
+                        "type": "object",
+                        "properties": {"fault": {"type": "string", "enum": FAULTS},
+                                       **{k: {"type": "number", "minimum": 0, "maximum": 1} for k in "xywh"},
+                                       "note": {"type": "string"}},
+                        "required": ["fault", "x", "y", "w", "h", "note"],
+                        "additionalProperties": False}},
                 },
-                "required": ["label", *RUBRIC, "rating", "same_logo", "text_read", "why"],
+                "required": ["label", *RUBRIC, "rating", "same_logo", "text_read", "why", "findings"],
                 "additionalProperties": False,
             },
         },
@@ -120,6 +133,20 @@ def one_pass(exe, original, shown):
     raise ReviewError(502, f"Claude Code didn't return a review: {said[:300] or 'no answer'}")
 
 
+def findings(raw):
+    """Claude's boxes, kept inside the picture: [{fault, x, y, w, h, note}]"""
+    out = []
+    for f in (raw if isinstance(raw, list) else [])[:MAX_FINDINGS]:
+        try:
+            x, y = min(max(float(f["x"]), 0), 1), min(max(float(f["y"]), 0), 1)
+            w, h = min(max(float(f["w"]), 0), 1 - x), min(max(float(f["h"]), 0), 1 - y)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if f.get("fault") in FAULTS and w > 0 and h > 0:
+            out.append({"fault": f["fault"], "x": x, "y": y, "w": w, "h": h, "note": str(f.get("note", ""))[:200]})
+    return out
+
+
 def combine(letters, a, b):
     """letters: {id: letter}; a, b: the two passes -> {id: the review}, a rating is the two passes' mean"""
     by = lambda p: {o["label"].strip().upper(): o for o in p["outputs"]}
@@ -141,6 +168,7 @@ def combine(letters, a, b):
             "same_logo": x["same_logo"] and y["same_logo"],
             "text_read": x["text_read"],
             "why": x["why"],
+            "findings": findings(x.get("findings")),
             "rank": sum(ranks) / len(ranks) if ranks else None,
         }
     return out
@@ -167,4 +195,8 @@ if __name__ == "__main__":  # self-check, no API calls: python3 ai_review.py
     assert not c[inv["B"]]["stable"] and not c[inv["B"]]["same_logo"] and c[inv["B"]]["rank"] == 3
     assert c[inv["C"]]["rating"] == 4  # (a lower-case label still counts)
     assert combine(L, {"outputs": [], "ranking": []}, b)[inv["A"]] == {"error": "Missing from an AI pass"}
+    assert c[inv["A"]]["findings"] == []
+    got = findings([{"fault": "smudges", "x": 0.9, "y": -1, "w": 0.5, "h": 0.2, "note": "n"}, {"fault": "professional", "x": 0, "y": 0, "w": 1, "h": 1},
+                    {"fault": "jagged_edges", "x": "a"}, {"fault": "stray_shapes", "x": 0.5, "y": 0.5, "w": 0, "h": 0.1}])
+    assert len(got) == 1 and abs(got[0]["w"] - 0.1) < 1e-9 and got[0]["y"] == 0  # (clipped to the picture; bad ones dropped)
     print("ai_review self-check ok")

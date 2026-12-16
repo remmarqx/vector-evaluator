@@ -419,6 +419,8 @@ def reports_db():
     db = sqlite3.connect(REPORTS_DB, timeout=10)
     db.execute("""CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, made TEXT NOT NULL, kind TEXT NOT NULL,
         images TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, html TEXT NOT NULL)""")
+    if "best" not in [c[1] for c in db.execute("PRAGMA table_info(reports)")]:  # (databases made before it)
+        db.execute("ALTER TABLE reports ADD COLUMN best TEXT NOT NULL DEFAULT ''")
     return db
 
 
@@ -429,24 +431,27 @@ def save_report(raw):
         html, images, kind = d["html"], d["images"], d["kind"]
         ok = (isinstance(html, str) and html.startswith("<!doctype html>") and kind in REPORT_KINDS and isinstance(images, list)
               and 0 < len(images) <= 1000
-              and all(isinstance(i, dict) and isinstance(i.get("name"), str) and isinstance(i.get("top", ""), str) for i in images))
+              and isinstance(d.get("best", ""), str)
+              and all(isinstance(i, dict) and isinstance(i.get("name"), str) and isinstance(i.get("top", ""), str)
+                      and (i.get("score") is None or isinstance(i["score"], (int, float))) for i in images))
     except (ValueError, KeyError, TypeError):
         ok = False
     if not ok:
-        return 400, err("Send JSON: {html, kind: import or set, images: [{name, top}]}."), "application/json"
+        return 400, err("Send JSON: {html, kind: import or set, best, images: [{name, top, score}]}."), "application/json"
     now = time.gmtime()
     meta = {"id": time.strftime("%Y%m%d-%H%M%S-", now) + uuid.uuid4().hex[:6], "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", now),
-            "kind": kind, "images": [{"name": i["name"][:200], "top": i.get("top", "")[:200]} for i in images], "archived": False}
+            "kind": kind, "best": d.get("best", "")[:300], "archived": False,
+            "images": [{"name": i["name"][:200], "top": i.get("top", "")[:200], "score": i.get("score")} for i in images]}
     with closing(reports_db()) as db, db:
-        db.execute("INSERT INTO reports (id, made, kind, images, html) VALUES (?, ?, ?, ?, ?)",
-                   (meta["id"], meta["made"], kind, json.dumps(meta["images"]), html))
+        db.execute("INSERT INTO reports (id, made, kind, images, best, html) VALUES (?, ?, ?, ?, ?, ?)",
+                   (meta["id"], meta["made"], kind, json.dumps(meta["images"]), meta["best"], html))
     return 200, json.dumps(meta).encode(), "application/json"
 
 
 def list_reports():
     with closing(reports_db()) as db:
-        rows = db.execute("SELECT id, made, kind, images, archived FROM reports ORDER BY made DESC, id DESC").fetchall()
-    out = [{"id": i, "made": m, "kind": k, "images": json.loads(im), "archived": bool(a)} for i, m, k, im, a in rows]
+        rows = db.execute("SELECT id, made, kind, images, archived, best FROM reports ORDER BY made DESC, id DESC").fetchall()
+    out = [{"id": i, "made": m, "kind": k, "images": json.loads(im), "archived": bool(a), "best": b} for i, m, k, im, a, b in rows]
     return 200, json.dumps(out).encode(), "application/json"
 
 

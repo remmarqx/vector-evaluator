@@ -140,14 +140,16 @@ on the next import.
 **Report** (top bar) saves what the evaluator found, for the people who build the vectorizers (and for AI training):
 
 - **This image**: one HTML page with each output's scores (Accuracy, Visual, Editability, combined), why it fails in plain
-  words and technically (each metric, what was measured, its gates), Claude's review, the editability test, every metric,
-  and pictures: the output, and where each metric under 5 found its faults (pink, as **Where?**). Its SVG is in it too.
+  words and technically (each metric, what was measured, its gates), Claude's review and the places it marked, the AI
+  Assisted verdict (with the text check), the editability test, every metric, the Ranking (each method's place in both
+  modes, the benchmark under the line), and pictures: the output, where each metric under 5 found its faults (pink, as
+  **Where?**) and where Claude sees faults. Its SVG is in it too.
 - **A set of images…**: pick several images; it asks first (new images cost Vectorizer.AI credits and go to Claude).
   Each then runs through every engine and Claude's review, one at a time, behind a window that blocks the app and shows
   each image's state (waiting, vectorizing *k* of *n* results, Claude reviewing, done, or why not) and the overall
   progress. **Stop after this image** ends it early with what's done. Then one page sums up each method and mode across
-  the set (averages, pass rate, the metrics it fails most and on which images, what's hard to edit, Claude's reasons),
-  followed by each image.
+  the set (averages, pass rate, mean place and times ranked 1st, the metrics it fails most and on which images, what's
+  hard to edit, Claude's reasons), followed by each image with its Ranking, Claude's findings and the AI Assisted verdict.
 
 Either way the report opens in a report page over the app, nothing downloaded: **Open in a new tab**, **Export page
 (HTML)**, **Export data (JSON)** or **Close** (Esc). The page also carries its numbers as JSON in
@@ -160,11 +162,16 @@ never served as a file). Recorded are:
   the same import twice.
 - **every set** run from **Report → A set of images…**, even one stopped early.
 
-**Report → All reports** (or http://localhost:8765/reports.html) lists them: by image (how many reports used it, the
-last one's date and time, its best method, and a link to each report, straight to that image's section in a set), then
-every report, each with **Open**, **Archive** and **Delete**. Archived reports stay in the database, out of the lists
-until **Show archived**; **Unarchive** brings one back. **Delete** asks first and can't be undone. Images are matched
-by name.
+**Report → All reports** (or http://localhost:8765/reports.html) shows **Imports** and **Sets** apart:
+- **Imports**: each recorded image with its date, time, how many reports (imports and sets) used it, and its best
+  method and combined score.
+- **Sets**: each set with its date, time, its images (each a link to its section of the set report) and the method with
+  the best mean combined score across it.
+
+Each row has **View**, **Archive** and **Delete**. **Search** matches image names, methods and dates; **Sort by**:
+newest, oldest, image name, most used (most images, for sets) or best score. Archived reports stay in the database, out
+of the list until **Show archived**; **Unarchive** brings one back. **Delete** asks first and can't be undone. Images
+are matched by name.
 
 ## AI Assisted
 
@@ -189,9 +196,11 @@ files it may only read; it runs twice at once, the second time in reverse order.
 rating and the six rubric scores (smudges, stray shapes, color bleed, jagged edges, broken borders, professionally
 drawn; each item with a pink border shows, like **Where?**, the spots where the measurements found that kind of fault:
 smudges VM-06/07, stray shapes VM-11, color bleed VM-05/01, jagged edges VM-04/02, broken borders VM-09/02, professionally
-drawn all of them), its rank, "same logo?", the text it reads and a plain-language reason. It flags an output rated under 3, one that
+drawn all of them), its rank, "same logo?", the text it reads, a plain-language reason, and its own **findings**: up to 6
+places it sees a fault, each a box on the picture with the fault and a few words. **Where Claude sees faults** draws
+them on the canvas, numbered (Claude's eye, approximate: not a measurement; from its first pass). It flags an output rated under 3, one that
 may not be the same logo, or one whose two passes differ by more than 1 point. Results are cached in `.cache/`, so the
-same images again use nothing. The model (`claude-opus-5-5`) and the prompt (`ai-review-2`) are pinned in
+same images again use nothing. The model (`claude-opus-5-5`) and the prompt (`ai-review-3`) are pinned in
 `ai_review.py`; changing either means a re-baseline (bump `PROMPT_VERSION`).
 
 Setup, once per computer (the start scripts say if either is missing; the app runs without them):

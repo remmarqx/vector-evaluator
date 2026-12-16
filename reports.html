@@ -7,111 +7,127 @@
 <link rel="stylesheet" href="style.css">
 <style>
   main.list { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
-  .list header { display: flex; align-items: baseline; gap: 12px; }
+  .list header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .list h1 { font-size: 18px; margin: 0; }
-  .list h2 { font-size: 14px; margin: 28px 0 8px; }
+  .list .tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 18px 0 10px; }
+  .list .tools input[type="search"], .list .tools select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
+  .list .tools input[type="search"] { width: 240px; }
+  .list .grow { flex: 1; }
   .list table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .list th, .list td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
   .list th { font-size: 11px; font-weight: 600; color: var(--muted); background: var(--bg); }
-  .list th button { all: unset; cursor: pointer; }
-  .list th button:focus-visible { outline: 2px solid var(--accent); }
-  .list th[aria-sort] button::after { content: " ↓"; }
-  .list th[aria-sort="ascending"] button::after { content: " ↑"; }
   .list tr:last-child td { border-bottom: 0; }
-  .list td.n { font-variant-numeric: tabular-nums; }
-  .list a { color: var(--accent); text-decoration: none; }
-  .list a:hover { text-decoration: underline; }
-  .runs a { margin-right: 10px; white-space: nowrap; }
+  .list td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .list td.act { white-space: nowrap; text-align: right; }
   .list tr.archived td:not(.act) { color: var(--muted); }
+  .list a { color: var(--accent); text-decoration: none; }
+  .list a:hover { text-decoration: underline; }
   .list .del { color: var(--error); }
-  .list h2 .seg-note { font-weight: 400; font-size: 12px; margin-left: 10px; }
+  .list .names a { margin-right: 8px; white-space: nowrap; }
 </style>
 </head>
 <body>
 <main class="list">
-  <header><h1>Reports</h1><span class="muted" id="count"></span><span class="grow" style="flex:1"></span><a class="btn small" href="index.html">Back to the evaluator</a></header>
-  <h2>By image</h2>
+  <header>
+    <h1>Reports</h1>
+    <div class="seg" role="group" aria-label="View">
+      <button type="button" data-view="imports" aria-pressed="true">Imports <span class="muted" id="n-imports"></span></button>
+      <button type="button" data-view="sets" aria-pressed="false">Sets <span class="muted" id="n-sets"></span></button>
+    </div>
+    <span class="grow"></span>
+    <a class="btn small" href="index.html">Back to the evaluator</a>
+  </header>
+  <div class="tools">
+    <input type="search" id="q" placeholder="Search images, methods, dates" aria-label="Search the reports">
+    <label>Sort by <select id="sort">
+      <option value="new">Newest first</option>
+      <option value="old">Oldest first</option>
+      <option value="name">Image name A–Z</option>
+      <option value="used">Most used</option>
+      <option value="score">Best score</option>
+    </select></label>
+    <label><input type="checkbox" id="show-archived"> Show archived (<span id="n-archived">0</span>)</label>
+    <span class="grow"></span>
+    <span class="muted" id="count"></span>
+  </div>
   <table>
-    <thead><tr>
-      <th aria-sort="ascending" data-key="name"><button type="button">Image</button></th>
-      <th data-key="used"><button type="button">Used</button></th>
-      <th data-key="last"><button type="button">Last report</button></th>
-      <th>Best method in the last report</th>
-      <th>Reports (newest first)</th>
-    </tr></thead>
-    <tbody id="images"></tbody>
-  </table>
-  <h2>Every report <label class="seg-note muted"><input type="checkbox" id="show-archived"> Show archived (<span id="n-archived">0</span>)</label></h2>
-  <table>
-    <thead><tr><th>Date</th><th>Time</th><th>Kind</th><th>Images</th><th></th></tr></thead>
-    <tbody id="reports"></tbody>
+    <thead id="head"></thead>
+    <tbody id="rows"></tbody>
   </table>
 </main>
 <script>
-  // Every recorded report (the reports database, .data/reports.db next to serve.py): by image, how often it was used and links into each report; then each report.
+  // Every recorded report (the reports database, .data/reports.db next to serve.py): imports (one image each) and sets,
+  // each viewed apart, searched, sorted, and opened, archived or deleted.
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const safe = (s) => s.replace(/[^\w.-]+/g, "-"); // (as report.js names each image's section)
   const date = (iso) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
   const time = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  const link = (r, name) => `/api/reports/${r.id}${r.kind === "set" ? `#img-${safe(name)}` : ""}`;
-  const kind = (r) => (r.kind === "set" ? `Set of ${r.images.length}` : "Import");
-  let all = [], rows = [], sort = { key: "last", dir: -1 };
+  const url = (r, name) => `/api/reports/${r.id}${name && r.kind === "set" ? `#img-${safe(name)}` : ""}`;
+  const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : -1);
+  let all = [], view = location.hash === "#sets" ? "sets" : "imports";
 
-  function images(list) {
-    const by = new Map();
-    for (const r of list) for (const im of r.images) { // (list is newest first, so the first seen is the last report)
-      const g = by.get(im.name) || by.set(im.name, { name: im.name, runs: [], top: im.top, last: r.made }).get(im.name);
-      g.runs.push(r);
-    }
-    return [...by.values()].map((g) => ({ ...g, used: g.runs.length }));
-  }
+  // how many reports (imports and sets, not archived) used each image
+  const usedBy = () => { const n = new Map(); for (const r of all) if (!r.archived) for (const i of r.images) n.set(i.name, (n.get(i.name) || 0) + 1); return n; };
+  const actions = (r) => `<td class="act"><a class="btn small" href="${url(r)}" target="_blank" rel="noopener">View</a> ` +
+    `<button class="btn small" type="button" data-do="archive">${r.archived ? "Unarchive" : "Archive"}</button> ` +
+    `<button class="btn small del" type="button" data-do="delete">Delete</button></td>`;
+
   function draw() {
-    const k = sort.key, sorted = [...rows].sort((a, b) => (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0) * sort.dir);
-    $("images").innerHTML = sorted.map((g) => `<tr><td><a href="${link(g.runs[0], g.name)}" target="_blank" rel="noopener">${esc(g.name)}</a></td>` +
-      `<td class="n">${g.used}</td><td class="n">${date(g.last)} · ${time(g.last)}</td><td>${esc(g.top || "–")}</td>` +
-      `<td class="runs">${g.runs.map((r) => `<a href="${link(r, g.name)}" target="_blank" rel="noopener" title="${r.kind === "set" ? `In a set of ${r.images.length}` : "Import"}">${date(r.made)} ${time(r.made)}</a>`).join("")}</td></tr>`).join("") ||
-      `<tr><td colspan="5" class="muted">No reports yet. Import an image (with Report → Record each import on) or run a set.</td></tr>`;
-    document.querySelectorAll("th[data-key]").forEach((th) => th.dataset.key === k ? th.setAttribute("aria-sort", sort.dir > 0 ? "ascending" : "descending") : th.removeAttribute("aria-sort"));
-  }
-  document.querySelector("thead").addEventListener("click", (e) => {
-    const k = e.target.closest("th[data-key]")?.dataset.key;
-    if (!k) return;
-    sort = { key: k, dir: sort.key === k ? -sort.dir : k === "name" ? 1 : -1 };
-    draw();
-  });
-
-  // archived reports stay in the database, out of the lists until "Show archived"; deleted ones are gone
-  function show() {
-    const list = all.filter((r) => $("show-archived").checked || !r.archived), archived = all.filter((r) => r.archived).length;
-    rows = images(list);
+    document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
+    const used = usedBy(), kind = view === "sets" ? "set" : "import", q = $("q").value.trim().toLowerCase();
+    const mine = all.filter((r) => r.kind === kind), archived = mine.filter((r) => r.archived).length;
+    $("n-imports").textContent = all.filter((r) => r.kind === "import" && !r.archived).length;
+    $("n-sets").textContent = all.filter((r) => r.kind === "set" && !r.archived).length;
     $("n-archived").textContent = archived;
-    $("count").textContent = `${all.length - archived} report${all.length - archived === 1 ? "" : "s"}${archived ? ` (+${archived} archived)` : ""} · ${rows.length} image${rows.length === 1 ? "" : "s"}`;
-    draw();
-    $("reports").innerHTML = list.map((r) => `<tr class="${r.archived ? "archived" : ""}" data-id="${esc(r.id)}"><td class="n">${date(r.made)}</td><td class="n">${time(r.made)}</td>` +
-      `<td>${kind(r)}${r.archived ? " · archived" : ""}</td><td>${esc(r.images.map((i) => i.name).join(", "))}</td>` +
-      `<td class="act"><a href="/api/reports/${r.id}" target="_blank" rel="noopener">Open</a> ` +
-      `<button class="btn small" type="button" data-do="archive">${r.archived ? "Unarchive" : "Archive"}</button> ` +
-      `<button class="btn small del" type="button" data-do="delete">Delete</button></td></tr>`).join("") ||
-      `<tr><td colspan="5" class="muted">None${all.length ? " (all archived)" : " yet"}.</td></tr>`;
+    const rows = mine.filter((r) => $("show-archived").checked || !r.archived).map((r) => ({
+      r, name: r.images[0]?.name || "", used: kind === "set" ? r.images.length : used.get(r.images[0]?.name) || 0,
+      score: mean(r.images.map((i) => i.score).filter((x) => typeof x === "number")),
+      text: `${r.images.map((i) => `${i.name} ${i.top}`).join(" ")} ${r.best || ""} ${date(r.made)} ${time(r.made)} ${r.archived ? "archived" : ""}`.toLowerCase(),
+    })).filter((x) => !q || q.split(/\s+/).every((w) => x.text.includes(w)));
+    const by = { new: (a, b) => (b.r.made > a.r.made ? 1 : -1), old: (a, b) => (a.r.made > b.r.made ? 1 : -1), name: (a, b) => a.name.localeCompare(b.name),
+      used: (a, b) => b.used - a.used, score: (a, b) => b.score - a.score };
+    rows.sort((a, b) => by[$("sort").value](a, b) || (b.r.made > a.r.made ? 1 : -1));
+    $("sort").querySelector('[value="used"]').textContent = kind === "set" ? "Most images" : "Most used";
+    $("count").textContent = `${rows.length} of ${mine.length} ${kind === "set" ? "set" : "import"}${mine.length === 1 ? "" : "s"}`;
+    if (kind === "import") {
+      $("head").innerHTML = `<tr><th>Image</th><th>Date</th><th>Time</th><th title="Reports (imports and sets) that used this image">Used</th><th>Best method · combined score</th><th></th></tr>`;
+      $("rows").innerHTML = rows.map(({ r, used }) => `<tr class="${r.archived ? "archived" : ""}" data-id="${esc(r.id)}">` +
+        `<td><a href="${url(r)}" target="_blank" rel="noopener">${esc(r.images[0].name)}</a>${r.archived ? " · archived" : ""}</td>` +
+        `<td class="n">${date(r.made)}</td><td class="n">${time(r.made)}</td><td class="n">${used}</td><td>${esc(r.images[0].top || "–")}</td>${actions(r)}</tr>`).join("");
+    } else {
+      $("head").innerHTML = `<tr><th>Date</th><th>Time</th><th>Images</th><th>Best method across the set</th><th></th></tr>`;
+      $("rows").innerHTML = rows.map(({ r }) => `<tr class="${r.archived ? "archived" : ""}" data-id="${esc(r.id)}">` +
+        `<td class="n">${date(r.made)}</td><td class="n">${time(r.made)}</td>` +
+        `<td class="names"><b>${r.images.length}</b>${r.archived ? " · archived" : ""}: ${r.images.map((i) => `<a href="${url(r, i.name)}" target="_blank" rel="noopener" title="${esc(i.top || "")}">${esc(i.name)}</a>`).join("")}</td>` +
+        `<td>${esc(r.best || "–")}</td>${actions(r)}</tr>`).join("");
+    }
+    if (!rows.length) $("rows").innerHTML = `<tr><td colspan="6" class="muted">${mine.length ? "Nothing matches." : kind === "set"
+      ? "No sets yet. Run one from the evaluator's Report → A set of images…" : "No imports recorded yet. Import an image with Report → Record each import on."}</td></tr>`;
   }
   async function load() {
     try {
       const r = await fetch("/api/reports");
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       all = await r.json();
-      show();
+      draw();
     } catch (e) {
       $("count").textContent = `The reports couldn't be read (${e.message}). Is serve.py running?`;
     }
   }
-  $("show-archived").addEventListener("change", show);
-  $("reports").addEventListener("click", async (e) => {
-    const b = e.target.closest("button[data-do]"), tr = b?.closest("tr");
+  document.querySelector("header .seg").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-view]");
     if (!b) return;
-    const r = all.find((x) => x.id === tr.dataset.id);
-    if (b.dataset.do === "delete" && !confirm(`Delete the ${kind(r).toLowerCase()} report of ${date(r.made)} ${time(r.made)} (${r.images.map((i) => i.name).join(", ")}) for good?\n\nIt can't be undone. Archive keeps it instead.`)) return;
+    view = b.dataset.view;
+    history.replaceState(null, "", view === "sets" ? "#sets" : location.pathname);
+    draw();
+  });
+  ["q", "sort", "show-archived"].forEach((id) => $(id).addEventListener("input", draw));
+  $("rows").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-do]");
+    if (!b) return;
+    const r = all.find((x) => x.id === b.closest("tr").dataset.id), what = r.kind === "set" ? `set of ${r.images.length}` : `import of ${r.images[0].name}`;
+    if (b.dataset.do === "delete" && !confirm(`Delete the ${what} from ${date(r.made)} ${time(r.made)} for good?\n\nIt can't be undone. Archive keeps it instead.`)) return;
     b.disabled = true;
     const res = await fetch(`/api/reports/${r.id}`, b.dataset.do === "delete" ? { method: "DELETE" }
       : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: !r.archived }) }).catch((x) => ({ ok: false, statusText: x.message }));
