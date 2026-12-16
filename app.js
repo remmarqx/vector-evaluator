@@ -60,8 +60,9 @@ const ICON_DL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5
 const state = { gen: 0, name: "", file: null, vexelMethod: null, img: null, url: null, results: {}, src: null, bg: null, profile: "logo", intent: "smooth", standard: "vm" };
 
 // ---------------------------------------------------------------- the page
-$("engines").innerHTML = ENGINES.map(
-  (e) => `<section class="engine" data-engine="${e.id}"${e.run ? "" : " data-standby"}>
+const BENCH = "vectorizer-ai"; // (the benchmark: shown with the original in the sidebar, not among the methods)
+const METHODS = ENGINES.filter((e) => e.id !== BENCH);
+const engineHTML = (e, cls) => `<section class="${cls}" data-engine="${e.id}"${e.run ? "" : " data-standby"}>
     <div class="engine-head"><h2>${e.name}</h2><span class="sub">${e.sub}</span>${
       e.id === "vexel-api" ? '<label class="vx-pick">Method <select id="vexel-method" disabled><option>Loading…</option></select></label>' : ""}<span class="grow"></span>
       <span class="pill${e.run ? " active" : ""}">${e.run ? "Active" : "Standby"}</span></div>
@@ -76,14 +77,22 @@ $("engines").innerHTML = ENGINES.map(
         ${e.run ? '<section class="eval" hidden></section>' : ""}
       </figure>`,
     ).join("")}</div>
-  </section>`,
-).join("");
+  </section>`;
+$("engines").innerHTML = METHODS.map((e) => engineHTML(e, "engine")).join("");
+// Vectorizer.AI in the original's box: the canvas where the original's is, then which result it is, its footer and
+// score; one of its two results at a time (each panel's switch shows its own as pressed, and swaps to the other)
+$("ref-bench").innerHTML = engineHTML(ENGINES.find((e) => e.id === BENCH), "bench-engine");
+for (const m of MODES)
+  $(`${BENCH}-${m.id}`).querySelector(".stage").insertAdjacentHTML("afterend",
+    `<div class="seg bench-mode" role="group" aria-label="Vectorizer.AI's result to show">${MODES.map((o) =>
+      `<button data-mode="${o.id}" aria-pressed="${o.id === m.id}">${o.id === "removed" ? "Background removed" : "Background kept"}</button>`).join("")}</div>`);
+$(`${BENCH}-preserved`).classList.add("on");
 
 $("filter").insertAdjacentHTML(
   "beforeend",
-  ENGINES.map((e) => `<button class="chip-btn" data-engine="${e.id}" aria-pressed="false">${e.name}</button>`).join(""),
+  METHODS.map((e) => `<button class="chip-btn" data-engine="${e.id}" aria-pressed="false">${e.name}</button>`).join(""),
 );
-$("filter-count").textContent = `${ENGINES.length} of ${ENGINES.length}`;
+$("filter-count").textContent = `${METHODS.length} of ${METHODS.length}`;
 
 // ---------------------------------------------------------------- results
 function swatches(layers) {
@@ -554,7 +563,7 @@ const setTech = (on) => {
   try { localStorage.setItem("whyTech", on ? "1" : "0"); } catch {}
 };
 try { setTech(localStorage.getItem("whyTech") === "1"); } catch {}
-$("engines").addEventListener("click", (e) => {
+document.querySelector(".layout").addEventListener("click", (e) => {
   const sb = e.target.closest(".spot-btn, .spot-off");
   if (sb) {
     const panel = sb.closest(".panel");
@@ -593,7 +602,7 @@ $("details").addEventListener("click", () => {
   document.querySelectorAll(".eval").forEach((box) => delete box.dataset.open);
   syncDetails();
 });
-$("engines").addEventListener("click", (e) => {
+document.querySelector(".layout").addEventListener("click", (e) => {
   const b = e.target.closest(".det");
   if (!b) return;
   const box = b.closest(".eval");
@@ -762,7 +771,7 @@ const ANCHOR = [0, 25, 50, 80, 100]; // (a 1-5 rating on the sheet's 0-100 ancho
 const anchored = (x) => { const i = Math.min(3, Math.floor(x - 1)); return Math.round(ANCHOR[i] + (ANCHOR[i + 1] - ANCHOR[i]) * (x - 1 - i)); };
 const rank = { open: false, mode: "removed", shown: false, blind: {}, typed: {} };
 function newBlind() {
-  const ids = ENGINES.filter((e) => e.run).map((e) => e.id).sort(() => Math.random() - 0.5);
+  const ids = METHODS.filter((e) => e.run).map((e) => e.id).sort(() => Math.random() - 0.5);
   rank.blind = Object.fromEntries(ids.map((id, n) => [id, String.fromCharCode(65 + n)]));
   rank.typed = {};
   rank.shown = false;
@@ -778,12 +787,13 @@ function syncBlind() {
   $("rank-reveal").setAttribute("aria-pressed", String(rank.shown));
   $("rank-reveal").textContent = rank.shown ? "Hide names" : "Reveal names";
 }
-function rankRows() {
+/** one output's scores for the ranking: the methods' rows, or the benchmark's line (bench) */
+function rankRows(bench = false) {
   const ai = state.ai?.status === "done" ? state.ai.data.results : {};
-  return ENGINES.filter((e) => e.run).map((e) => {
+  return (bench ? ENGINES.filter((e) => e.id === BENCH) : METHODS.filter((e) => e.run)).map((e) => {
     const id = `${e.id}-${rank.mode}`, r = state.results[id], t = rank.typed[id] || {};
     const claude = ai[id] && !ai[id].error ? anchored(ai[id].rating) : null;
-    const row = { id, e, has: !!r, label: `Output ${rank.blind[e.id]}`, a: r && r.vmTotal != null ? Math.round(r.vmTotal) : null,
+    const row = { id, e, has: !!r, label: rank.blind[e.id] ? `Output ${rank.blind[e.id]}` : e.name, a: r && r.vmTotal != null ? Math.round(r.vmTotal) : null,
       fail: r?.vmVerdict === "Fail" ? r.vmWhy || [] : null, claude, v: t.v ?? claude, ed: t.e ?? null };
     row.c = row.a != null && row.v != null && row.ed != null ? Math.round(RANK_W.a * row.a + RANK_W.v * row.v + RANK_W.e * row.ed) : null;
     return row;
@@ -801,7 +811,7 @@ function renderRank() {
     `<label class="rk-in"><span>${name}</span><input type="number" min="0" max="100" step="1" inputmode="numeric" data-id="${row.id}" data-k="${k}"` +
     ` value="${rank.typed[row.id]?.[k] ?? ""}" placeholder="${ph}" aria-label="${name} for ${rank.shown ? esc(row.e.name) : row.label}, 0 to 100"></label>`;
   // (Visual and Editability aren't measured by the app yet: say so once, where the empty scores are)
-  const howTo = rows.some((r) => r.has && (r.v == null || r.ed == null))
+  const howTo = [...rows, ...rankRows(true)].some((r) => r.has && (r.v == null || r.ed == null))
     ? '<li class="rk-how small">Visual and Editability aren\'t measured by the app yet: type a 0–100 score for each output. ' +
       "<b>Visual</b>: how clean it looks at print size (smudges, stray shapes, color bleed, jagged edges, broken borders); " +
       "a Claude review on the AI Assisted page fills it in for you. <b>Editability</b>: recolor the same region in each SVG " +
@@ -811,17 +821,21 @@ function renderRank() {
     if (row.c != null) place = prev != null && prev - row.c <= TIE ? place : place + 1; // (a tie shares the place above)
     const tie = row.c != null && prev != null && prev - row.c <= TIE;
     if (row.c != null) prev = row.c;
-    const name = rank.shown ? esc(row.e.name) + (row.e.id === "vectorizer-ai" ? ' <span class="muted small">benchmark</span>' : "") : row.label;
+    return rowHTML(row, row.c == null ? "–" : place + (tie ? "=" : ""), rank.shown ? esc(row.e.name) : row.label, "");
+  }).join("") +
+    // the benchmark: scored the same way, never ranked among the methods
+    rankRows(true).map((row) => rowHTML(row, "", 'Vectorizer.AI <span class="muted small">benchmark</span>', " rk-bench")).join("");
+  if (a) list.querySelector(`input[data-id="${a[0]}"][data-k="${a[1]}"]`)?.focus();
+  function rowHTML(row, placeText, name, cls) {
     const missing = !row.has ? "an output" : row.a == null ? "accuracy" : row.v == null ? "visual" : row.ed == null ? "editability" : "";
-    return `<li class="rk-row">` +
-      `<div class="rk-top"><span class="rk-place mono">${row.c == null ? "–" : place + (tie ? "=" : "")}</span><span class="rk-name">${name}</span>` +
+    return `<li class="rk-row${cls}">` +
+      `<div class="rk-top"><span class="rk-place mono">${placeText}</span><span class="rk-name">${name}</span>` +
       `<span class="rk-score">${row.c ?? `<span class="muted small">Needs ${missing}</span>`}</span></div>` +
       `<div class="rk-bars">${bar("Accuracy", row.a)}${bar("Visual", row.v)}${bar("Editability", row.ed)}</div>` +
       (row.fail ? `<p class="small fail">Fails Vector Metrics${row.fail.length ? `: ${esc(row.fail.map((x) => x.replace(/\.$/, "")).join("; "))}` : ""}. Check it before accepting it, whatever its rank.</p>` : "") +
       (row.has ? `<div class="rk-ins">${field(row, "v", "Visual", row.claude != null ? `Claude ${row.claude}` : "0–100")}${field(row, "e", "Editability", "0–100")}</div>` : "") +
       `</li>`;
-  }).join("");
-  if (a) list.querySelector(`input[data-id="${a[0]}"][data-k="${a[1]}"]`)?.focus();
+  }
 }
 function openRank(on) {
   rank.open = on;
@@ -890,6 +904,19 @@ $("standard").addEventListener("click", (e) => {
   Object.keys(state.results).forEach(renderEval);
 });
 
+// the sidebar shows the original or the benchmark (Vectorizer.AI's result, with its score and details)
+$("refview").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  pick($("refview"), b);
+  $("ref-original").hidden = b.dataset.ref !== "original";
+  $("ref-bench").hidden = b.dataset.ref !== "bench";
+});
+$("ref-bench").addEventListener("click", (e) => {
+  const b = e.target.closest(".bench-mode button");
+  if (b) MODES.forEach((m) => $(`${BENCH}-${m.id}`).classList.toggle("on", m.id === b.dataset.mode));
+});
+
 $("profile").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
@@ -916,7 +943,7 @@ $("filter").addEventListener("click", (e) => {
     s.hidden = only !== "all" && s.dataset.engine !== only;
     n += s.hidden ? 0 : 1;
   });
-  $("filter-count").textContent = `${n} of ${ENGINES.length}`;
+  $("filter-count").textContent = `${n} of ${METHODS.length}`;
 });
 
 // ---------------------------------------------------------------- compare, wipe, pan, download
@@ -932,7 +959,7 @@ document.addEventListener("keydown", (e) => {
 });
 document.addEventListener("keyup", (e) => e.code === "Space" && peek(cmpOn()));
 
-$("engines").addEventListener("click", (e) => {
+document.querySelector(".layout").addEventListener("click", (e) => {
   const b = e.target.closest(".tool");
   if (!b || b.disabled) return;
   const panel = b.closest(".panel");
@@ -959,7 +986,7 @@ $("engines").addEventListener("click", (e) => {
 
 // the original's canvas (in the sidebar) is exactly the size of a result's, so it zooms and pans in step with them
 function sizeRef() {
-  const w = [...document.querySelectorAll(".panel .stage")].map((s) => s.getBoundingClientRect().width).find((w) => w > 0);
+  const w = [...document.querySelectorAll("main .panel .stage")].map((s) => s.getBoundingClientRect().width).find((w) => w > 0);
   // (whole pixels, and a 1 px dead band: a sub-pixel change would resize the sidebar, which resizes the results, every frame)
   if (w && !(Math.abs(w - (state.refW || 0)) < 1)) (state.refW = Math.round(w)), document.body.style.setProperty("--ref-w", `${state.refW}px`);
 }
@@ -969,8 +996,8 @@ const topBar = document.querySelector(".top");
 new ResizeObserver(() => document.body.style.setProperty("--top", `${topBar.offsetHeight}px`)).observe(topBar);
 // where the original's canvas sits in the window: scrolling snaps each result row's canvases to the same height.
 // (below the top bar even when the sidebar is scrolled and the original is out of view)
-const refStage = document.querySelector(".ref-stage");
-const refTop = () => document.body.style.setProperty("--ref-top", `${Math.round(Math.max(topBar.offsetHeight, refStage.getBoundingClientRect().top))}px`);
+const refBox = document.querySelector(".ref");
+const refTop = () => document.body.style.setProperty("--ref-top", `${Math.round(Math.max(topBar.offsetHeight, refBox.getBoundingClientRect().top + 1))}px`);
 new ResizeObserver(refTop).observe(document.querySelector(".side"));
 new ResizeObserver(refTop).observe(topBar);
 document.querySelector(".side").addEventListener("scroll", refTop, { passive: true });

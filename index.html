@@ -44,10 +44,14 @@
   <div class="layout">
     <aside class="side">
       <div class="side-head">
-        <h2 class="label">Original reference</h2>
+        <div class="seg" id="refview" role="group" aria-label="Reference: the original, or Vectorizer.AI's result (the benchmark)">
+          <button data-ref="original" aria-pressed="true">Original</button>
+          <button data-ref="bench" aria-pressed="false" title="Vectorizer.AI, the benchmark: its result, its score and details">Vectorizer.AI</button>
+        </div>
         <button class="btn small" id="compare" aria-pressed="false" title="Show the original in every canvas until clicked again (or hold Space for a quick peek)">Compare Original</button>
       </div>
       <div class="ref">
+        <div id="ref-original">
         <div class="stage ref-stage"><div class="frame"><div class="art" id="original"><p class="muted">Import an image to start.</p></div></div></div>
         <dl class="facts">
           <div><dt>Dimensions</dt><dd class="mono" id="f-dim">—</dd></div>
@@ -55,6 +59,8 @@
           <div><dt>Format</dt><dd class="mono" id="f-format">—</dd></div>
           <div><dt>Palette</dt><dd class="mono" id="f-palette">—</dd></div>
         </dl>
+        </div>
+        <div id="ref-bench" hidden></div>
       </div>
 
       <div class="side-head">

@@ -124,7 +124,9 @@ Background removed and Kept are ranked separately. A combined score shows only o
 
 While the panel is open, engine names are hidden: the outputs show as Output A, B, C (shuffled for each image) and
 the clues that give an engine away (its notes, timings, the benchmark comparison) are hidden too. **Reveal names** shows
-who is who; Vectorizer.AI is marked as the benchmark. Typed scores belong to the image and clear on the next import.
+who is who. Vectorizer.AI isn't ranked among the methods: it's the **benchmark** line at the bottom, scored the same way
+(type its Visual and Editability too) so the methods can be read against it. Typed scores belong to the image and clear
+on the next import.
 
 ## AI Assisted
 
@@ -162,7 +164,10 @@ reference-error flags (needs the test set). `python3 ai_review.py` runs its self
 
 ## Vectorizer.AI
 
-Shown first, above Apex DTP. It's called the way production calls it (Nico's production payload, Dec 16):
+The benchmark, so it isn't listed among the methods: it's shown **with the original**, in the sidebar. The switch above
+the original's canvas (**Original | Vectorizer.AI**) shows Vectorizer.AI's result in its place, the same size and at the
+same height, with *Background removed / Background kept* under it, then its footer, score and **Details**. The methods'
+results line up with it when scrolling as they do with the original. It's called the way production calls it (Nico's production payload, Dec 16):
 production mode, unlimited colors (`processing.max_colors` 0), gap filler on, SVG, nothing kept on their side. **Each new image costs 1 API
 credit**; `serve.py` caches results in `.cache/`, so importing the same image again is free.
 
