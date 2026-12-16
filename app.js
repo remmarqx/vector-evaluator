@@ -742,26 +742,80 @@ $("vexel-method").addEventListener("change", (ev) => {
   runVexelApi(gen).then(() => autoReview(gen)); // (a new output: reviewed again with the others)
 });
 
-async function load(file) {
-  if (!/^image\/(png|jpe?g|webp|gif)$/.test(file.type)) {
-    $("file-text").textContent = "Use a PNG, JPG, WebP or GIF.";
-    return;
+// ---------------------------------------------------------------- import: what's accepted, checked by the file's content
+const IMPORT_MAX = 20 * 1024 * 1024; // (bytes: serve.py's limit for the engines)
+const SVG_SIDE = 1000; // (px: the long side an SVG is drawn at when it doesn't say its own size)
+/** the file's real format from its first bytes (a renamed file is caught), or null */
+function sniff(b) {
+  const at = (i, ...xs) => xs.every((x, k) => b[i + k] === x), text = (i, t) => [...t].every((c, k) => b[i + k] === c.charCodeAt(0));
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "png";
+  if (at(0, 0xff, 0xd8, 0xff)) return "jpeg";
+  if (text(0, "RIFF") && text(8, "WEBP")) return "webp";
+  if (text(0, "GIF87a") || text(0, "GIF89a")) return "gif";
+  const head = new TextDecoder().decode(b.subarray(0, 4096)).replace(/^\uFEFF/, "");
+  if (/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i.test(head)) return "svg";
+  return null;
+}
+{ // self-check
+  const B = (...x) => new Uint8Array(x), T = (t) => new TextEncoder().encode(t);
+  console.assert(sniff(B(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0)) === "png" && sniff(B(0xff, 0xd8, 0xff, 0xe0)) === "jpeg", "sniff: raster");
+  console.assert(sniff(T('<?xml version="1.0"?>\n<!-- by hand -->\n<svg xmlns="http://www.w3.org/2000/svg">')) === "svg" && sniff(T("<svg>")) === "svg", "sniff: svg");
+  console.assert(sniff(T("<html><svg>")) === null && sniff(T("hello")) === null && sniff(B()) === null, "sniff: not an image");
+}
+/** the file checked, and ready for every engine -> { file (a PNG for an SVG), kind, url, img } or throws a plain message */
+async function readImport(file) {
+  if (file.size > IMPORT_MAX) throw new Error(`${file.name} is ${(file.size / 1048576).toFixed(1)} MB; the most is 20 MB.`);
+  if (!file.size) throw new Error(`${file.name} is empty.`);
+  const kind = sniff(new Uint8Array(await file.slice(0, 4096).arrayBuffer()));
+  if (!kind) throw new Error(`${file.name} isn't a PNG, JPG or SVG (or WebP or GIF) inside, whatever its name says.`);
+  const decode = (url) => new Promise((ok, bad) => {
+    const img = new Image();
+    img.onload = () => (img.naturalWidth ? ok(img) : bad(new Error("no size")));
+    img.onerror = () => bad(new Error("unreadable"));
+    img.src = url;
+  });
+  if (kind !== "svg") {
+    const url = URL.createObjectURL(file);
+    const img = await decode(url).catch(() => { URL.revokeObjectURL(url); throw new Error(`${file.name} looks like a ${kind.toUpperCase()} but couldn't be read (damaged?).`); });
+    return { file, kind, url, img };
   }
+  // an SVG: drawn once to a PNG at its own size (or SVG_SIDE on its long side), which every engine then traces
+  const text = await file.text(), doc = new DOMParser().parseFromString(text, "image/svg+xml"), root = doc.documentElement;
+  if (doc.querySelector("parsererror") || root.localName !== "svg") throw new Error(`${file.name} isn't a valid SVG (it doesn't parse).`);
+  const vb = (root.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+  const own = [parseFloat(root.getAttribute("width")), parseFloat(root.getAttribute("height"))];
+  let [w, h] = own.every((x) => x > 0) && !/%/.test(root.getAttribute("width") + root.getAttribute("height")) ? own : vb.length === 4 && vb[2] > 0 && vb[3] > 0 ? [vb[2], vb[3]] : [SVG_SIDE, SVG_SIDE];
+  const k = own.every((x) => x > 0) ? Math.min(1, 4000 / Math.max(w, h)) : SVG_SIDE / Math.max(w, h); // (no own size: drawn at SVG_SIDE; never over 4000 px)
+  [w, h] = [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
+  root.setAttribute("width", w);
+  root.setAttribute("height", h);
+  if (!root.getAttribute("viewBox") && own.every((x) => x > 0)) root.setAttribute("viewBox", `0 0 ${own[0]} ${own[1]}`);
+  const svgUrl = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(doc)], { type: "image/svg+xml" }));
+  try { // (an <img> draws it: its scripts never run and it can't load anything from outside)
+    const im = await decode(svgUrl).catch(() => { throw new Error(`${file.name} is an SVG the browser couldn't draw.`); });
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    c.getContext("2d").drawImage(im, 0, 0, w, h);
+    const png = await new Promise((ok) => c.toBlob(ok, "image/png"));
+    const out = new File([png], file.name.replace(/\.svg$/i, "") + ".png", { type: "image/png" }), url = URL.createObjectURL(out);
+    return { file: out, kind, url, img: await decode(url) };
+  } finally {
+    URL.revokeObjectURL(svgUrl);
+  }
+}
+
+async function load(input) {
+  let file, kind, url, img;
+  try {
+    ({ file, kind, url, img } = await readImport(input));
+  } catch (e) {
+    $("file-text").textContent = e.message + (state.img ? ` Still showing ${state.file.name.replace(/\.png$/, "")}.` : "");
+    return null;
+  }
+  img.alt = input.name;
   const gen = ++state.gen; // (results that arrive for an earlier image are dropped)
   state.ai = state.ocr = null; // (AI checks belong to one image)
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  img.alt = file.name;
-  try {
-    await new Promise((ok, bad) => {
-      img.onload = ok;
-      img.onerror = () => bad(new Error("That image couldn't be read."));
-      img.src = url;
-    });
-  } catch (e) {
-    $("file-text").textContent = e.message;
-    return;
-  }
   if (state.url) URL.revokeObjectURL(state.url);
   Object.assign(state, {
     name: file.name.replace(/\.[^.]+$/, ""),
@@ -773,14 +827,14 @@ async function load(file) {
     bg: null,
   });
   newBlind();
-  const kb = `${(file.size / 1024).toFixed(1)} KB`;
+  const kb = `${(input.size / 1024).toFixed(1)} KB`; // (the file as imported: an SVG's own size, not its PNG's)
   const dim = `${img.naturalWidth} × ${img.naturalHeight} px`;
   $("file-chip").classList.add("loaded");
-  $("file-text").innerHTML = `${esc(file.name)} <span class="mono">· ${dim} · ${kb}</span>`;
+  $("file-text").innerHTML = `${esc(input.name)} <span class="mono">· ${dim} · ${kb}</span>`;
   $("original").replaceChildren(img);
   $("f-dim").textContent = dim;
   $("f-size").textContent = kb;
-  $("f-format").textContent = `${file.type.split("/")[1].toUpperCase().replace("JPG", "JPEG")} (Raster)`;
+  $("f-format").textContent = kind === "svg" ? `SVG (Vector, drawn at ${dim} for tracing)` : `${kind.toUpperCase()} (Raster)`;
   $("f-palette").textContent = "…";
   $("swatches").innerHTML = '<span class="muted small">Tracing…</span>';
 
@@ -836,14 +890,14 @@ async function load(file) {
     clearInterval(timer);
   }
   autoReview(gen); // (every engine has finished: Claude's review starts by itself)
+  return gen; // (this image finished; earlier returns: it didn't, or another came in)
 }
 
 $("file").addEventListener("change", (e) => {
   const f = e.target.files[0];
   e.target.value = ""; // (the same file can be imported again)
   if (!f) return;
-  const before = state.gen, done = load(f), gen = state.gen; // (load numbers the image before its first wait)
-  if (gen !== before) done.then(() => Report.record(gen)); // (record skips it if another image came in meanwhile)
+  load(f).then((gen) => gen && Report.record(gen)); // (record skips it if another image came in meanwhile)
 });
 
 // ---------------------------------------------------------------- Ranking (the Ranking Criterias sheet)

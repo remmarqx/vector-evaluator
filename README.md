@@ -22,6 +22,16 @@ Scrolling the results comes to rest with a row's canvases level with the origina
 sits right beside it. The sidebar's canvas never moves: only the part from Algorithm filter down scrolls (gentle snapping: long score details still scroll freely; a narrow window, where the original sits
 above the results, doesn't snap).
 
+## Importing an image
+
+**Import Image…** takes a **PNG, JPG or SVG** (WebP and GIF too), up to 20 MB, and shows it at once as the original.
+Each file is checked by what's inside, not its name: a renamed text file, a web page saved as `.svg`, an empty or damaged
+file, or one over 20 MB is refused with the reason, and the image already on screen stays. An SVG is drawn once to a
+PNG at its own size (or 1000 px on its long side when it doesn't say, never over 4000 px), and that picture is what
+every engine traces; the sidebar says *SVG (Vector, drawn at … for tracing)*. It's drawn as a picture, so any script
+inside it never runs and it can't load anything from the web. **Report → A set of images…** checks each file the same way
+and marks a refused one as an error.
+
 ## Apex DTP
 
 `vendor/apex/vectorize.js` and `vendor/apex/eraser.js` are Apex's own files, copied unchanged; the commit is in

@@ -292,7 +292,7 @@ ul{margin:4px 0;padding-left:20px}`;
           overall(g.share);
         }, 500);
         try {
-          await load(f);
+          if ((await load(f)) === null) throw new Error($("file-text").textContent); // (the file was refused: why)
           for (let t = 0; t < 900 && aiIds().length && (!state.ai || state.ai.status === "running" || state.aiAgain); t++) await sleep(1000); // (its review)
           reports.push(await collect("claude"));
           const fails = reports.at(-1).outputs.filter((o) => o.error).length;
