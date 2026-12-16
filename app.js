@@ -45,7 +45,7 @@ const ENGINES = [
   // its methods come from Vexel (GET /api/vexel-api/methods): Vexel's top methods change, so none are named here
   { id: "vexel-api", name: "Vexel API", sub: "one of Vexel's current top methods, picked here · fresh each time · seconds an image", run: VexelApi, ownFrame: true, again: false,
     subs: { removed: "largest shape touching all four borders removed", preserved: "as Vexel returns it" } },
-  { id: "vexel-v4r1", name: "Vexel v4-r1", sub: "Vexel's tracer on the v4-r1 model's enlargement · local Vexel server · minutes per new image on a CPU", run: VexelV4, ownFrame: true, again: false,
+  { id: "vexel-v4r1", name: "Vexel v4-r1", sub: "Vexel's tracer on the v4-r1 model's enlargement · local Vexel server · about 1½ minutes per new 1000 px image with Core ML on a Mac, 6–8 on a CPU", run: VexelV4, ownFrame: true, again: false,
     subs: { removed: "largest shape touching all four borders removed", preserved: "as Vexel returns it" } },
   { id: "vexel-v5", name: "Vexel v5", sub: "vectorizer not connected" },
 ];
@@ -724,8 +724,8 @@ async function load(file) {
   // its place in Vexel's line, every 2 s while it waits (Vexel traces one image at a time, for every page using it)
   const clock = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
   const waitText = (p) =>
-    !p ? "Vexel v4-r1 is vectorizing… (minutes for a new image on a CPU)"
-    : p.running != null ? `Vexel v4-r1 is vectorizing this image: ${clock(p.running)} so far (a new 1000 px image takes about 8 minutes on a CPU)`
+    !p ? "Vexel v4-r1 is vectorizing… (about 1½ minutes for a new 1000 px image with Core ML on a Mac, 6–8 on a CPU)"
+    : p.running != null ? `Vexel v4-r1 is vectorizing this image: ${clock(p.running)} so far (a new 1000 px image takes about 1½ minutes with Core ML on a Mac, 6–8 on a CPU)`
     : `Waiting for Vexel: ${p.ahead === 1 ? "1 image" : `${p.ahead} images`} ahead of this one, from this or another page (each takes minutes)`;
   for (const m of MODES) $(`${vx.id}-${m.id}`).querySelector(".art").innerHTML = `<p class="muted vx-wait">${waitText(null)}</p>`;
   const tick = async () => {

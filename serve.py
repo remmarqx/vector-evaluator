@@ -17,6 +17,7 @@ import hashlib
 import http.server
 import json
 import os
+import platform
 import re
 import select
 import shutil
@@ -265,8 +266,12 @@ def start_vexel(url=VEXEL_URL, script="start:prod", built="main.js", log_path=VE
     # Mac/Linux: its own process group, so all of npm's children stop with it. Windows: it shares this console, so
     # closing the window or Ctrl+C stops it too
     # (start:prod runs Vexel's existing build: npm run start would rebuild it, writing into the vexel folder)
+    # v4-r1's model on an Apple Silicon Mac's GPU and Neural Engine (Vexel's VEXEL_SR_PROVIDER, off unless set there):
+    # 10-15x faster, output within 3/255. VEXEL_SR_PROVIDER=cpu in .env keeps the CPU; a Vexel without it ignores it
+    sr = env_value("VEXEL_SR_PROVIDER") or ("coreml" if sys.platform == "darwin" and platform.machine() == "arm64" else "")
     proc = subprocess.Popen([npm, "run", script], cwd=VEXEL_DIR, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                            env={**os.environ, "PORT": str(u.port or 80)}, start_new_session=os.name != "nt")
+                            env={**os.environ, "PORT": str(u.port or 80), **({"VEXEL_SR_PROVIDER": sr} if sr else {})},
+                            start_new_session=os.name != "nt")
     print(f"{who}: starting from {VEXEL_DIR} (output in .cache/{os.path.basename(log_path)}); it stops when this server stops", flush=True)
     return proc
 

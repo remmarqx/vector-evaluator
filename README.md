@@ -205,7 +205,11 @@ if anything is missing, the app's window says what, and the Vexel panels show an
 used as it is and left running. Set `VEXEL_DIR` if the folder is elsewhere.
 
 Vexel listens on http://127.0.0.1:3000; set `VEXEL_URL` before starting `serve.py` if it's elsewhere. On a CPU the model
-takes **several minutes per new image**, so the panels fill in last; `serve.py` caches each result in `.cache/`, so
+takes **6–8 minutes per new 1000 px image**. On an Apple Silicon Mac `serve.py` asks Vexel to run it with Core ML (the GPU
+and Neural Engine) in 384 px tiles: **about 1½ minutes** (28-monoline-emblem: 81 s vs 386 s on the CPU; the result differs
+from the CPU's by 0.014/255 on average). That needs Vexel's `VEXEL_SR_PROVIDER` setting, on the Vexel branch
+`evaluator/sr-coreml` until Nico merges it; a Vexel without it ignores the setting and runs on the CPU. Put
+`VEXEL_SR_PROVIDER=cpu` in `.env` to keep the CPU (Windows uses the CPU unless set). Either way the panels fill in last; `serve.py` caches each result in `.cache/`, so
 importing the same image again is instant. Delete `.cache/` after changing Vexel to trace again. Vexel works on one
 image at a time: importing several new images in a row queues them all there (the page shows only the latest).
 
