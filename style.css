@@ -310,3 +310,25 @@ body.blind .engine-head::before { content: attr(data-blind); font-weight: 600; f
 .menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 6; display: grid; min-width: 170px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
 .menu-list > button, .menu-list > label { padding: 6px 10px; border: 0; border-radius: 6px; background: none; font-size: 12px; text-align: left; cursor: pointer; }
 .menu-list > button:hover, .menu-list > label:hover { background: var(--accent-soft); }
+
+/* the set report at work: a modal over the whole app */
+.overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: rgba(15, 18, 24, 0.55); }
+.overlay[hidden] { display: none; }
+.dialog { width: min(560px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; gap: 8px; padding: 18px 20px; background: var(--panel); border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3); }
+.dialog h2 { margin: 0; font-size: 16px; }
+.dialog p { margin: 0; }
+.rp-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.rp-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.3s; }
+.rp-list { margin: 4px 0; padding-left: 22px; overflow: auto; flex: 1; min-height: 60px; font-size: 12px; }
+.rp-list li { padding: 3px 0; }
+.rp-list .rp-name { font-weight: 600; }
+.rp-list li.working .rp-state { color: var(--accent); }
+.rp-list li.done .rp-state { color: var(--ok); }
+.rp-list li.failed .rp-state { color: var(--error); }
+.rp-actions { display: flex; justify-content: flex-end; }
+/* a finished report: its own page over the app, with its export buttons */
+.report-view { position: fixed; inset: 0; z-index: 21; display: flex; flex-direction: column; background: var(--bg); }
+.report-view[hidden] { display: none; }
+.report-bar { display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.report-view iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+@media (prefers-reduced-motion: reduce) { .rp-bar i { transition: none; } }

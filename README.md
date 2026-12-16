@@ -142,11 +142,16 @@ on the next import.
 - **This image**: one HTML page with each output's scores (Accuracy, Visual, Editability, combined), why it fails in plain
   words and technically (each metric, what was measured, its gates), Claude's review, the editability test, every metric,
   and pictures: the output, and where each metric under 5 found its faults (pink, as **Where?**). Its SVG is in it too.
-- **A set of images…**: pick several images; each runs through every engine and Claude's review, one at a time, then one
-  page sums up each method and mode across the set (averages, pass rate, the metrics it fails most and on which images,
-  what's hard to edit, Claude's reasons) followed by each image. New images cost Vectorizer.AI credits; it asks first.
+- **A set of images…**: pick several images; it asks first (new images cost Vectorizer.AI credits and go to Claude).
+  Each then runs through every engine and Claude's review, one at a time, behind a window that blocks the app and shows
+  each image's state (waiting, vectorizing *k* of *n* results, Claude reviewing, done, or why not) and the overall
+  progress. **Stop after this image** ends it early with what's done. Then one page sums up each method and mode across
+  the set (averages, pass rate, the metrics it fails most and on which images, what's hard to edit, Claude's reasons),
+  followed by each image.
 
-Both pages carry all their numbers as JSON in `<script id="evaluator-data">`, for tools and training sets.
+Either way the report opens in a report page over the app, nothing downloaded: **Open in a new tab**, **Export page
+(HTML)**, **Export data (JSON)** or **Close** (Esc). The page also carries its numbers as JSON in
+`<script id="evaluator-data">`, for tools and training sets.
 
 ## AI Assisted
 

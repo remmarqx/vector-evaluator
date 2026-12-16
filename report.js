@@ -124,38 +124,117 @@ ul{margin:4px 0;padding-left:20px}`;
       `<h2>Each image</h2>` + reports.map(imageHTML).join("<hr>");
   }
 
-  function download(name, html) {
+  function download(name, blob) {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    a.href = URL.createObjectURL(blob);
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   const safe = (s) => s.replace(/[^\w.-]+/g, "-");
+  // the app behind a modal: not clickable or reachable with the keyboard (inert), and asked before the page closes
+  const app = () => [...document.body.children].filter((el) => el.id !== "report-progress" && el.id !== "report-view" && el.tagName !== "SCRIPT");
+  const hold = (on) => app().forEach((el) => (el.inert = on));
+  const stay = (e) => { e.preventDefault(); e.returnValue = ""; };
 
-  /** this image's report, as a page */
+  /** a finished report, in the report page; exported only if asked */
+  let shown = null;
+  function view(title, html, data, name) {
+    shown = { html, data, name };
+    $("rv-title").textContent = title;
+    $("rv-frame").srcdoc = html;
+    $("report-view").hidden = false;
+    hold(true);
+    $("rv-close").focus();
+  }
+  function close() {
+    $("report-view").hidden = true;
+    $("rv-frame").srcdoc = "";
+    hold(false);
+    $("report-menu").querySelector("summary").focus();
+  }
+
+  /** this image's report, in the report page */
   async function one() {
     if (!state.img) return alert("Import an image first.");
     const d = await collect(true);
-    download(`${safe(d.image)}-evaluator-report.html`, page(`Evaluator report: ${d.image}`, imageHTML(d), d));
+    view(`Report: ${d.image}`, page(`Evaluator report: ${d.image}`, imageHTML(d), d), d, `${safe(d.image)}-evaluator-report`);
   }
 
-  /** a set: each image through every engine (and Claude's review), one at a time, then one page */
+  /** where one image stands while it runs: its results ready (measured or failed) of all, then Claude's review */
+  function progress() {
+    const ids = ENGINES.filter((e) => e.run).flatMap((e) => MODES.map((m) => `${e.id}-${m.id}`));
+    const ready = ids.filter((id) => state.results[id]?.m || $(id)?.querySelector(".art .error")).length;
+    const reviewing = ready === ids.length && state.ai?.status === "running";
+    return { ready, total: ids.length, reviewing, share: (ready / ids.length) * 0.85 + (ready === ids.length && state.ai && state.ai.status !== "running" ? 0.15 : 0) };
+  }
+
+  /** a set: each image through every engine (and Claude's review), one at a time, behind a progress modal; then the
+   *  report page */
   async function set(files) {
     if (!files.length) return;
-    if (!confirm(`Run ${files.length} image${files.length === 1 ? "" : "s"} through every engine, one at a time, then save one report?\n\n` +
-      `Each new image costs 1 Vectorizer.AI credit, goes to Claude for review, and can take a few minutes (Vexel v4-r1). Images already run come from the cache.`)) return;
-    const reports = [], note = (t) => ($("file-text").textContent = t);
-    for (const [i, f] of [...files].entries()) {
-      note(`Report: image ${i + 1} of ${files.length}, ${f.name}…`);
-      await load(f);
-      for (let t = 0; t < 900 && aiIds().length && (!state.ai || state.ai.status === "running" || state.aiAgain); t++) await sleep(1000); // (its review)
-      reports.push(await collect(false));
+    if (!confirm(`Run ${files.length} image${files.length === 1 ? "" : "s"} through every engine, one at a time, then show one report?\n\n` +
+      `Each new image costs 1 Vectorizer.AI credit, goes to Claude for review, and can take a few minutes (Vexel v4-r1). Images already run come from the cache.\n\n` +
+      `The app is busy until the last image is done.`)) return;
+    const list = $("rp-list"), t0 = Date.now(), reports = [];
+    let stop = false, current = 0;
+    list.innerHTML = files.map((f, i) => `<li data-i="${i}"><span class="rp-name">${esc(f.name)}</span> <span class="rp-state muted">Waiting</span></li>`).join("");
+    const mark = (i, text, cls = "") => { const li = list.children[i]; li.className = cls; li.querySelector(".rp-state").textContent = text; };
+    const clock = () => { const t = Math.round((Date.now() - t0) / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+    const overall = (share) => {
+      const done = Math.min(100, Math.round(((current + share) / files.length) * 100));
+      $("rp-overall").textContent = `Image ${Math.min(current + 1, files.length)} of ${files.length} · ${done}% overall · ${clock()} so far`;
+      $("rp-bar").style.width = `${done}%`;
+      $("rp-bar").parentElement.setAttribute("aria-valuenow", String(done));
+    };
+    $("rp-stop").disabled = false;
+    $("rp-stop").textContent = "Stop after this image";
+    $("rp-stop").onclick = () => { stop = true; $("rp-stop").disabled = true; $("rp-stop").textContent = "Stopping after this image…"; };
+    $("report-progress").hidden = false;
+    hold(true);
+    addEventListener("beforeunload", stay);
+    $("rp-stop").focus();
+    try {
+      for (current = 0; current < files.length; current++) {
+        if (stop) { for (let i = current; i < files.length; i++) mark(i, "Skipped (stopped)", "skipped"); break; }
+        const f = files[current];
+        list.children[current].scrollIntoView({ block: "nearest" });
+        const tick = setInterval(() => {
+          const g = progress();
+          mark(current, g.reviewing ? `Claude is reviewing ${g.total} outputs…` : `Vectorizing: ${g.ready} of ${g.total} results ready`, "working");
+          overall(g.share);
+        }, 500);
+        try {
+          await load(f);
+          for (let t = 0; t < 900 && aiIds().length && (!state.ai || state.ai.status === "running" || state.aiAgain); t++) await sleep(1000); // (its review)
+          reports.push(await collect(false));
+          const fails = reports.at(-1).outputs.filter((o) => o.error).length;
+          mark(current, fails ? `Done (${fails} output${fails === 1 ? "" : "s"} with no result)` : "Done", "done");
+        } catch (e) {
+          mark(current, `Error: ${e.message}`, "failed");
+        } finally {
+          clearInterval(tick);
+        }
+        overall(0);
+      }
+    } finally {
+      removeEventListener("beforeunload", stay);
+      $("report-progress").hidden = true;
+      hold(false);
     }
-    note(`Report: ${files.length} images done`);
-    const name = `evaluator-report-${files.length}-images-${new Date().toISOString().slice(0, 10)}.html`;
-    download(name, page(`Evaluator report: ${files.length} images`, setHTML(reports), { images: reports, summary: summary(reports) }));
+    $("file-text").textContent = `Report: ${reports.length} of ${files.length} images done`;
+    if (!reports.length) return alert("No image finished, so there's no report.");
+    const data = { images: reports, summary: summary(reports) };
+    view(`Report: ${reports.length} image${reports.length === 1 ? "" : "s"}`, page(`Evaluator report: ${reports.length} images`, setHTML(reports), data), data,
+      `evaluator-report-${reports.length}-images-${new Date().toISOString().slice(0, 10)}`);
   }
+
+  // the report page's buttons
+  $("rv-close").addEventListener("click", close);
+  $("report-view").addEventListener("keydown", (e) => e.key === "Escape" && close());
+  $("rv-open").addEventListener("click", () => { const u = URL.createObjectURL(new Blob([shown.html], { type: "text/html" })); window.open(u, "_blank"); setTimeout(() => URL.revokeObjectURL(u), 60000); });
+  $("rv-html").addEventListener("click", () => download(`${shown.name}.html`, new Blob([shown.html], { type: "text/html" })));
+  $("rv-json").addEventListener("click", () => download(`${shown.name}.json`, new Blob([JSON.stringify(shown.data, null, 1)], { type: "application/json" })));
   return { one, set, collect, summary };
 })();
 

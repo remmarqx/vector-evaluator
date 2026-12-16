@@ -120,6 +120,29 @@
     <button class="btn" id="rank-reveal" type="button" aria-pressed="false">Reveal names</button>
   </aside>
 
+  <!-- the set report at work: covers the app (inert behind it) until it's done or stopped -->
+  <div class="overlay" id="report-progress" role="dialog" aria-modal="true" aria-labelledby="rp-title" hidden>
+    <div class="dialog">
+      <h2 id="rp-title">Making the report</h2>
+      <p class="small" id="rp-overall"></p>
+      <div class="rp-bar" role="progressbar" aria-labelledby="rp-overall" aria-valuemin="0" aria-valuemax="100"><i id="rp-bar"></i></div>
+      <ol class="rp-list" id="rp-list"></ol>
+      <p class="muted small">Keep this window open. The app is busy until the last image is done; then the report opens.</p>
+      <div class="rp-actions"><button class="btn small" id="rp-stop" type="button">Stop after this image</button></div>
+    </div>
+  </div>
+  <!-- a finished report: viewed here, exported only if asked -->
+  <section class="report-view" id="report-view" role="dialog" aria-modal="true" aria-labelledby="rv-title" hidden>
+    <header class="report-bar">
+      <b id="rv-title">Report</b><span class="grow"></span>
+      <button class="btn small" id="rv-open" type="button">Open in a new tab</button>
+      <button class="btn small" id="rv-html" type="button">Export page (HTML)</button>
+      <button class="btn small" id="rv-json" type="button">Export data (JSON)</button>
+      <button class="btn small primary" id="rv-close" type="button">Close</button>
+    </header>
+    <iframe id="rv-frame" title="The report"></iframe>
+  </section>
+
   <script>window.DTP = {};</script>
   <script src="vendor/apex/vectorize.js"></script>
   <script src="vendor/apex/eraser.js"></script>
