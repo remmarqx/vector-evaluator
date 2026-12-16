@@ -1134,7 +1134,16 @@ function zoomTo(z) {
   $("zoom-range").value = z;
   $("zoom-out").textContent = `${Math.round(z * 100)}%`;
 }
-const slider = (on) => { $("zoom-slider").hidden = !on; $("zoom-more").setAttribute("aria-expanded", String(on)); $("zoom-more").setAttribute("aria-pressed", String(on)); };
+// the slider floats under the zoom buttons; "+" opens it and turns to "−", which (or a click outside, or Escape) shuts it
+const slider = (on) => {
+  $("zoom-slider").hidden = !on;
+  const b = $("zoom-more");
+  b.textContent = on ? "−" : "+";
+  b.title = on ? "Hide the zoom slider" : "Zoom further, up to 1600%";
+  b.setAttribute("aria-expanded", String(on));
+  b.setAttribute("aria-pressed", String(on));
+  if (on) $("zoom-range").focus();
+};
 $("zooms").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
@@ -1142,6 +1151,17 @@ $("zooms").addEventListener("click", (e) => {
   zoomTo(Number(b.dataset.zoom));
 });
 $("zoom-range").addEventListener("input", (e) => zoomTo(Number(e.target.value)));
+$("zoom-slider").addEventListener("click", (e) => {
+  const s = e.target.closest("[data-step]");
+  if (s) zoomTo(Math.min(16, Math.max(1, Number($("zoom-range").value) + Number(s.dataset.step))));
+});
+document.addEventListener("pointerdown", (e) => !$("zoom-slider").hidden && !e.target.closest(".zoom-wrap") && slider(false));
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || $("zoom-slider").hidden) return;
+  e.stopPropagation(); // (shuts the slider only)
+  slider(false);
+  $("zoom-more").focus();
+}, true);
 
 // the sidebar shows the original or the benchmark (Vectorizer.AI's result, with its score and details)
 $("refview").addEventListener("click", (e) => {
