@@ -273,7 +273,10 @@ body.ranking .layout { margin-right: 340px; }
 .rk-why-box li { margin: 2px 0; }
 .rk-why-box p { margin: 6px 0 0; color: var(--muted); clear: both; }
 #rank-reveal { align-self: flex-start; }
-.rk-how { padding: 8px 10px; margin-bottom: 4px; border-radius: 6px; background: var(--accent-soft); color: var(--fg); line-height: 1.5; }
+.rk-how { padding: 5px 10px; margin-bottom: 4px; border-radius: 6px; background: var(--accent-soft); color: var(--fg); line-height: 1.5; }
+.rk-how summary { cursor: pointer; color: var(--accent); }
+.rk-how details p { margin: 6px 0 2px; }
+.rk-how .rk-status { margin-top: 2px; }
 #rank-open[aria-expanded="true"], #rank-reveal[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 /* blind: engine names and the clues that give them away are hidden until Reveal */
 body.blind .engine-head h2, body.blind .engine-head .sub, body.blind .engine-head .pill, body.blind .panel header .sub,

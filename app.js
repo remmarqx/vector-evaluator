@@ -854,7 +854,7 @@ const RANK_W = { a: 0.5, v: 0.3, e: 0.2 };
 const TIE = 2; // (points: this close or closer is a tie, as in BP-3)
 const ANCHOR = [0, 25, 50, 80, 100]; // (a 1-5 rating on the sheet's 0-100 anchors; halves fall between)
 const anchored = (x) => { const i = Math.min(3, Math.floor(x - 1)); return Math.round(ANCHOR[i] + (ANCHOR[i + 1] - ANCHOR[i]) * (x - 1 - i)); };
-const rank = { open: false, mode: "removed", shown: false, blind: {}, typed: {}, why: new Set() }; // (why: rows whose fail notes are open)
+const rank = { open: false, mode: "removed", shown: false, blind: {}, typed: {}, why: new Set(), how: false }; // (why: rows whose fail notes are open; how: the explanation is open)
 function newBlind() {
   const ids = METHODS.filter((e) => e.run).map((e) => e.id).sort(() => Math.random() - 0.5);
   rank.blind = Object.fromEntries(ids.map((id, n) => [id, String.fromCharCode(65 + n)]));
@@ -896,16 +896,17 @@ function renderRank() {
   const field = (row, k, name, ph) =>
     `<label class="rk-in"><span>${name}</span><input type="number" min="0" max="100" step="1" inputmode="numeric" data-id="${row.id}" data-k="${k}"` +
     ` value="${rank.typed[row.id]?.[k] ?? ""}" placeholder="${ph}" aria-label="${name} for ${rank.shown ? esc(row.e.name) : row.label}, 0 to 100"></label>`;
-  // how Visual and Editability fill in, with Claude's assistance (and where the review stands)
+  // how Visual and Editability fill in, with Claude's assistance: one line, opened when wanted; where the review
+  // stands always shows
   const ai = state.ai;
-  const howTo = '<li class="rk-how small">Visual and Editability fill in by themselves, with Claude\'s assistance. ' +
-    "<b>Visual</b>: once every output is ready, Claude reviews them blind for smudges, stray shapes, color bleed, jagged " +
+  const status = ai?.status === "running" ? "<b>Claude is reviewing now (a minute or two)…</b>"
+    : ai?.status === "error" ? `<b class="fail">Claude's review failed: ${esc(ai.error)}</b>`
+    : !ai ? "Claude's review starts when every engine has finished." : "";
+  const howTo = `<li class="rk-how small"><details${rank.how ? " open" : ""}><summary>How Visual and Editability are scored</summary>` +
+    "<p><b>Visual</b>: once every output is ready, Claude reviews them blind for smudges, stray shapes, color bleed, jagged " +
     "edges and broken borders. <b>Editability</b>: the largest color area is recolored in each SVG, scoring whether all of it " +
     "changed, nothing around it did, and how many shapes it took. 100 = no issues, 80 = minor, 50 = major, 0 = unusable; " +
-    "a score you type replaces either." +
-    (ai?.status === "running" ? " <b>Claude is reviewing these outputs now (a minute or two).</b>"
-      : ai?.status === "error" ? ` <b class="fail">Claude's review failed: ${esc(ai.error)}</b>`
-      : !ai ? " Claude's review starts when every engine has finished." : "") + "</li>";
+    "a score you type replaces either.</p></details>" + (status ? `<div class="rk-status">${status}</div>` : "") + "</li>";
   list.innerHTML = howTo + rows.map((row) => {
     if (row.c != null) place = prev != null && prev - row.c <= TIE ? place : place + 1; // (a tie shares the place above)
     const tie = row.c != null && prev != null && prev - row.c <= TIE;
@@ -969,6 +970,7 @@ $("rank-list").addEventListener("click", (e) => {
   const t = e.target.closest(".why-switch button");
   if (t) setTech(t.dataset.tech === "1"); // (the same choice as the details' ⓘ, everywhere)
 });
+$("rank-list").addEventListener("toggle", (e) => e.target.closest(".rk-how") && (rank.how = e.target.open), true); // (kept open through redraws)
 $("rank-list").addEventListener("input", (e) => e.target.dataset.k && typedScore(e.target));
 $("rank-list").addEventListener("change", (e) => {
   if (!e.target.dataset.k) return;
