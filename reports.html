@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reports · Vector Evaluator</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  main.list { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
+  .list header { display: flex; align-items: baseline; gap: 12px; }
+  .list h1 { font-size: 18px; margin: 0; }
+  .list h2 { font-size: 14px; margin: 28px 0 8px; }
+  .list table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .list th, .list td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  .list th { font-size: 11px; font-weight: 600; color: var(--muted); background: var(--bg); }
+  .list th button { all: unset; cursor: pointer; }
+  .list th button:focus-visible { outline: 2px solid var(--accent); }
+  .list th[aria-sort] button::after { content: " ↓"; }
+  .list th[aria-sort="ascending"] button::after { content: " ↑"; }
+  .list tr:last-child td { border-bottom: 0; }
+  .list td.n { font-variant-numeric: tabular-nums; }
+  .list a { color: var(--accent); text-decoration: none; }
+  .list a:hover { text-decoration: underline; }
+  .runs a { margin-right: 10px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<main class="list">
+  <header><h1>Reports</h1><span class="muted" id="count"></span><span class="grow" style="flex:1"></span><a class="btn small" href="index.html">Back to the evaluator</a></header>
+  <h2>By image</h2>
+  <table>
+    <thead><tr>
+      <th aria-sort="ascending" data-key="name"><button type="button">Image</button></th>
+      <th data-key="used"><button type="button">Used</button></th>
+      <th data-key="last"><button type="button">Last report</button></th>
+      <th>Best method in the last report</th>
+      <th>Reports (newest first)</th>
+    </tr></thead>
+    <tbody id="images"></tbody>
+  </table>
+  <h2>Every report</h2>
+  <table>
+    <thead><tr><th>Date</th><th>Time</th><th>Kind</th><th>Images</th><th></th></tr></thead>
+    <tbody id="reports"></tbody>
+  </table>
+</main>
+<script>
+  // Every saved report (reports/ next to serve.py): by image, how often it was used and links into each report; then each report.
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const safe = (s) => s.replace(/[^\w.-]+/g, "-"); // (as report.js names each image's section)
+  const date = (iso) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  const time = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const link = (r, name) => `reports/${r.id}.html${r.set ? `#img-${safe(name)}` : ""}`;
+  let rows = [], sort = { key: "last", dir: -1 };
+
+  function images(list) {
+    const by = new Map();
+    for (const r of list) for (const im of r.images) { // (list is newest first, so the first seen is the last report)
+      const g = by.get(im.name) || by.set(im.name, { name: im.name, runs: [], top: im.top, last: r.made }).get(im.name);
+      g.runs.push(r);
+    }
+    return [...by.values()].map((g) => ({ ...g, used: g.runs.length }));
+  }
+  function draw() {
+    const k = sort.key, sorted = [...rows].sort((a, b) => (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0) * sort.dir);
+    $("images").innerHTML = sorted.map((g) => `<tr><td><a href="${link(g.runs[0], g.name)}" target="_blank" rel="noopener">${esc(g.name)}</a></td>` +
+      `<td class="n">${g.used}</td><td class="n">${date(g.last)} · ${time(g.last)}</td><td>${esc(g.top || "–")}</td>` +
+      `<td class="runs">${g.runs.map((r) => `<a href="${link(r, g.name)}" target="_blank" rel="noopener" title="${r.set ? `In a set of ${r.images.length}` : "On its own"}">${date(r.made)} ${time(r.made)}</a>`).join("")}</td></tr>`).join("") ||
+      `<tr><td colspan="5" class="muted">No reports yet. Make one from the evaluator's Report menu.</td></tr>`;
+    document.querySelectorAll("th[data-key]").forEach((th) => th.dataset.key === k ? th.setAttribute("aria-sort", sort.dir > 0 ? "ascending" : "descending") : th.removeAttribute("aria-sort"));
+  }
+  document.querySelector("thead").addEventListener("click", (e) => {
+    const k = e.target.closest("th[data-key]")?.dataset.key;
+    if (!k) return;
+    sort = { key: k, dir: sort.key === k ? -sort.dir : k === "name" ? 1 : -1 };
+    draw();
+  });
+
+  fetch("/api/reports").then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))).then((list) => {
+    rows = images(list);
+    $("count").textContent = `${list.length} report${list.length === 1 ? "" : "s"} · ${rows.length} image${rows.length === 1 ? "" : "s"}`;
+    draw();
+    $("reports").innerHTML = list.map((r) => `<tr><td class="n">${date(r.made)}</td><td class="n">${time(r.made)}</td>` +
+      `<td>${r.set ? `Set of ${r.images.length}` : "One image"}</td><td>${esc(r.images.map((i) => i.name).join(", "))}</td>` +
+      `<td><a href="reports/${r.id}.html" target="_blank" rel="noopener">Open</a></td></tr>`).join("") ||
+      `<tr><td colspan="5" class="muted">None yet.</td></tr>`;
+  }).catch((e) => { $("count").textContent = `The reports couldn't be read (${e.message}). Is serve.py running?`; });
+</script>
+</body>
+</html>

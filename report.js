@@ -87,7 +87,7 @@ ul{margin:4px 0;padding-left:20px}`;
   }
 
   function imageHTML(d) {
-    return `<h1>${esc(d.image)}</h1><p class="muted">${d.size.join(" × ")} px · ${esc(d.profile)} weights · intent ${esc(d.intent)} · ${esc(d.made)}</p>` +
+    return `<h1 id="img-${safe(d.image)}">${esc(d.image)}</h1><p class="muted">${d.size.join(" × ")} px · ${esc(d.profile)} weights · intent ${esc(d.intent)} · ${esc(d.made)}</p>` +
       (d.original ? `<div class="pics"><figure><img src="${d.original}" alt=""><figcaption>The original</figcaption></figure></div>` : "") +
       d.outputs.map(outputHTML).join("");
   }
@@ -137,10 +137,30 @@ ul{margin:4px 0;padding-left:20px}`;
   const hold = (on) => app().forEach((el) => (el.inert = on));
   const stay = (e) => { e.preventDefault(); e.returnValue = ""; };
 
+  /** an image's best method (not the benchmark), on the Ranking's combined score */
+  const top = (d) => {
+    const o = d.outputs.filter((x) => !x.error && !x.benchmark && x.ranking?.combined != null).sort((a, b) => b.ranking.combined - a.ranking.combined)[0];
+    return o ? `${o.engine}${o.method ? ` (method ${o.method.split(" (ran")[0]})` : ""} · ${o.mode} · ${Math.round(o.ranking.combined)}` : "";
+  };
+  /** every report is kept (reports/ next to serve.py) and listed on the Reports page */
+  async function save(html, reports, isSet) {
+    const note = $("rv-saved");
+    note.textContent = "Saving…";
+    try {
+      const res = await fetch("/api/reports", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ html, set: isSet, images: reports.map((d) => ({ name: d.image, top: top(d) })) }) });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+      note.innerHTML = `Saved · <a href="reports.html" target="_blank" rel="noopener">All reports</a>`;
+    } catch (e) {
+      note.textContent = `Not saved: ${e.message}`;
+    }
+  }
+
   /** a finished report, in the report page; exported only if asked */
   let shown = null;
-  function view(title, html, data, name) {
+  function view(title, html, data, name, reports, isSet) {
     shown = { html, data, name };
+    save(html, reports, isSet);
     $("rv-title").textContent = title;
     $("rv-frame").srcdoc = html;
     $("report-view").hidden = false;
@@ -158,7 +178,7 @@ ul{margin:4px 0;padding-left:20px}`;
   async function one() {
     if (!state.img) return alert("Import an image first.");
     const d = await collect(true);
-    view(`Report: ${d.image}`, page(`Evaluator report: ${d.image}`, imageHTML(d), d), d, `${safe(d.image)}-evaluator-report`);
+    view(`Report: ${d.image}`, page(`Evaluator report: ${d.image}`, imageHTML(d), d), d, `${safe(d.image)}-evaluator-report`, [d], false);
   }
 
   /** where one image stands while it runs: its results ready (measured or failed) of all, then Claude's review */
@@ -226,7 +246,7 @@ ul{margin:4px 0;padding-left:20px}`;
     if (!reports.length) return alert("No image finished, so there's no report.");
     const data = { images: reports, summary: summary(reports) };
     view(`Report: ${reports.length} image${reports.length === 1 ? "" : "s"}`, page(`Evaluator report: ${reports.length} images`, setHTML(reports), data), data,
-      `evaluator-report-${reports.length}-images-${new Date().toISOString().slice(0, 10)}`);
+      `evaluator-report-${reports.length}-images-${new Date().toISOString().slice(0, 10)}`, reports, true);
   }
 
   // the report page's buttons

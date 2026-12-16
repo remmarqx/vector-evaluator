@@ -33,6 +33,7 @@
         <button type="button" id="report-one">This image</button>
         <label for="report-files">A set of images…</label>
         <input id="report-files" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+        <a href="reports.html" target="_blank" rel="noopener">All reports</a>
       </div>
     </details>
     <button class="btn small" id="details" aria-pressed="false" title="Dock the scoring details under every result to just the score, or show them all">Show all details</button>
@@ -134,7 +135,7 @@
   <!-- a finished report: viewed here, exported only if asked -->
   <section class="report-view" id="report-view" role="dialog" aria-modal="true" aria-labelledby="rv-title" hidden>
     <header class="report-bar">
-      <b id="rv-title">Report</b><span class="grow"></span>
+      <b id="rv-title">Report</b><span class="muted small" id="rv-saved" role="status"></span><span class="grow"></span>
       <button class="btn small" id="rv-open" type="button">Open in a new tab</button>
       <button class="btn small" id="rv-html" type="button">Export page (HTML)</button>
       <button class="btn small" id="rv-json" type="button">Export data (JSON)</button>

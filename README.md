@@ -153,6 +153,11 @@ Either way the report opens in a report page over the app, nothing downloaded: *
 (HTML)**, **Export data (JSON)** or **Close** (Esc). The page also carries its numbers as JSON in
 `<script id="evaluator-data">`, for tools and training sets.
 
+Every report is also kept, in `reports/` next to `serve.py` (not in git): the page as `<id>.html` and a small `<id>.json`
+for the list. **Report → All reports** (or http://localhost:8765/reports.html) lists them: by image (how many reports
+used it, the last one's date and time, its best method, and a link to each report, straight to that image's section in
+a set), then every report. Delete a report by deleting its two files. Images are matched by name.
+
 ## AI Assisted
 
 The **AI Assisted** button shows the same Vector Metrics scores plus the doc's AI-assisted review (rev 68), as a separate

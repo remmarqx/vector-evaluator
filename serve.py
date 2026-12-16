@@ -406,6 +406,46 @@ def ocr(png):
     return 200, json.dumps({"words": words}).encode(), "application/json"
 
 
+REPORTS = os.path.join(ROOT, "reports")
+REPORT_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
+
+
+def save_report(raw):
+    """a finished report, kept: reports/<id>.html (the page) and reports/<id>.json (what the Reports page lists)"""
+    try:
+        d = json.loads(raw)
+        html, images = d["html"], d["images"]
+        ok = (isinstance(html, str) and html.startswith("<!doctype html>") and isinstance(images, list) and 0 < len(images) <= 1000
+              and all(isinstance(i, dict) and isinstance(i.get("name"), str) and isinstance(i.get("top", ""), str) for i in images))
+    except (ValueError, KeyError, TypeError):
+        ok = False
+    if not ok:
+        return 400, err("Send JSON: {html, images: [{name, top}]}."), "application/json"
+    now = time.gmtime()
+    rid = time.strftime("%Y%m%d-%H%M%S-", now) + uuid.uuid4().hex[:6]
+    meta = {"id": rid, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", now), "set": bool(d.get("set")),
+            "images": [{"name": i["name"][:200], "top": i.get("top", "")[:200]} for i in images]}
+    os.makedirs(REPORTS, exist_ok=True)
+    with open(os.path.join(REPORTS, rid + ".html"), "w", encoding="utf-8") as f:
+        f.write(html)
+    with open(os.path.join(REPORTS, rid + ".json"), "w", encoding="utf-8") as f:  # (last: the list never shows a report without its page)
+        json.dump(meta, f)
+    return 200, json.dumps(meta).encode(), "application/json"
+
+
+def list_reports():
+    out = []
+    for name in os.listdir(REPORTS) if os.path.isdir(REPORTS) else []:
+        if name.endswith(".json") and REPORT_ID.fullmatch(name[:-5]):
+            try:
+                with open(os.path.join(REPORTS, name), encoding="utf-8") as f:
+                    out.append(json.load(f))
+            except (OSError, ValueError):
+                pass  # (a damaged entry: left out, not fatal)
+    out.sort(key=lambda m: m.get("made", ""), reverse=True)
+    return 200, json.dumps(out).encode(), "application/json"
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=ROOT, **kwargs)
@@ -429,6 +469,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send(404, err("Not found"), "application/json")
         if path == "/api/vectorizer-ai":
             return self.send(200, json.dumps({"configured": bool(api_key())}).encode(), "application/json")
+        if path == "/api/reports":
+            return self.send(*list_reports())
         if path == "/api/vexel-api/methods":
             return self.send(*vexel_api_methods())
         if path == "/api/vexel/queue":
@@ -441,13 +483,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         url = urllib.parse.urlparse(self.path)
-        if url.path not in ("/api/vectorizer-ai", "/api/vexel", "/api/vexel-api", "/api/ai-review", "/api/ocr"):
+        if url.path not in ("/api/vectorizer-ai", "/api/vexel", "/api/vexel-api", "/api/ai-review", "/api/ocr", "/api/reports"):
             return self.send(404, err("Not found"), "application/json")
         n = int(self.headers.get("Content-Length") or 0)
         ctype = self.headers.get("Content-Type", "")
-        if url.path == "/api/ai-review":
+        if url.path in ("/api/ai-review", "/api/reports"):
             if not 0 < n <= MAX_BYTES or ctype != "application/json":
                 return self.send(400, err("Send JSON of at most 20 MB."), "application/json")
+            if url.path == "/api/reports":
+                return self.send(*save_report(self.rfile.read(n)))
             status, body, out_type, *headers = ai_review(self.rfile.read(n))
             return self.send(status, body, out_type, headers[0] if headers else {})
         if not 0 < n <= MAX_BYTES or not re.fullmatch(r"image/(png|jpeg|webp|gif)", ctype):
