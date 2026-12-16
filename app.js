@@ -1090,34 +1090,51 @@ function pick(group, btn) {
   group.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
 }
 
-$("views").addEventListener("click", (e) => {
-  const b = e.target.closest("button");
-  if (!b) return;
-  pick($("views"), b);
-  document.body.className = document.body.className.replace(/\bview-\S+/, `view-${b.dataset.view}`);
+// one button each for the standard and the canvas background: it shows the current choice, a click moves to the next
+const VIEWS = [["checker", "Checker"], ["light", "Light"], ["dark", "Dark"], ["wireframe", "Wireframe"]];
+const STANDARDS = [["vm", "Vector Metrics", "14 checks scored 1–5, grouped into 9 weighted criteria"],
+  ["ai", "AI Assisted", "Vector Metrics with the AI-assisted review (rev 68): the metrics decide, the AI can only flag or lower a result"]];
+const after = (list, id) => list[(list.findIndex((x) => x[0] === id) + 1) % list.length];
+$("views").addEventListener("click", () => {
+  const b = $("views"), [id, name] = after(VIEWS, b.dataset.view), next = after(VIEWS, id)[1];
+  b.dataset.view = id;
+  b.innerHTML = `<i class="ico ${id === "wireframe" ? "wire" : id}"></i><span>${name}</span>`;
+  b.title = `Canvas background: ${name}. Click for ${next}`;
+  b.setAttribute("aria-label", b.title);
+  document.body.className = document.body.className.replace(/\bview-\S+/, `view-${id}`);
+});
+$("standard").addEventListener("click", () => {
+  const b = $("standard"), [id, name, what] = after(STANDARDS, b.dataset.standard), next = after(STANDARDS, id)[1];
+  b.dataset.standard = id;
+  b.textContent = name;
+  b.title = `Showing ${name}: ${what}. Click for ${next}`;
+  b.setAttribute("aria-label", `Evaluation standard: ${name}. Click for ${next}`);
+  state.standard = id;
+  Object.keys(state.results).forEach(renderEval);
 });
 
+// zoom: 100%, 200%, 350%, or any step to 1600% on the slider behind "+" (shut until wanted, so it takes no room)
+function zoomTo(z) {
+  // (each canvas keeps the same point in its middle: the middle of the picture at first, wherever it's been panned to after)
+  const at = [...document.querySelectorAll(".stage")].map((s) => [s, (s.scrollLeft + s.clientWidth / 2) / s.scrollWidth, (s.scrollTop + s.clientHeight / 2) / s.scrollHeight]);
+  document.body.style.setProperty("--zoom", z);
+  document.body.classList.toggle("zoomed", z > 1);
+  for (const [s, fx, fy] of at) {
+    s.scrollLeft = fx * s.scrollWidth - s.clientWidth / 2;
+    s.scrollTop = fy * s.scrollHeight - s.clientHeight / 2;
+  }
+  $("zooms").querySelectorAll("[data-zoom]").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.zoom) === z)));
+  $("zoom-range").value = z;
+  $("zoom-out").textContent = `${Math.round(z * 100)}%`;
+}
+const slider = (on) => { $("zoom-slider").hidden = !on; $("zoom-more").setAttribute("aria-expanded", String(on)); $("zoom-more").setAttribute("aria-pressed", String(on)); };
 $("zooms").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  pick($("zooms"), b);
-  const z = Number(b.dataset.zoom);
-  document.body.style.setProperty("--zoom", z);
-  document.body.classList.toggle("zoomed", z > 1);
-  // (zoomed into the middle, every canvas alike)
-  document.querySelectorAll(".stage").forEach((s) => {
-    s.scrollLeft = (s.scrollWidth - s.clientWidth) / 2;
-    s.scrollTop = (s.scrollHeight - s.clientHeight) / 2;
-  });
+  if (b.id === "zoom-more") return slider($("zoom-slider").hidden);
+  zoomTo(Number(b.dataset.zoom));
 });
-
-$("standard").addEventListener("click", (e) => {
-  const b = e.target.closest("button");
-  if (!b) return;
-  pick($("standard"), b);
-  state.standard = b.dataset.standard;
-  Object.keys(state.results).forEach(renderEval);
-});
+$("zoom-range").addEventListener("input", (e) => zoomTo(Number(e.target.value)));
 
 // the sidebar shows the original or the benchmark (Vectorizer.AI's result, with its score and details)
 $("refview").addEventListener("click", (e) => {

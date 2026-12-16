@@ -146,6 +146,11 @@ html { scroll-snap-type: y proximity; }
 .view-dark .stage { background: #0e0f12; }
 .zoomed .stage { overflow: auto; cursor: grab; }
 .zoomed .stage.grabbing { cursor: grabbing; }
+.zoom-slider { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
+.zoom-slider[hidden] { display: none; }
+.zoom-slider input { width: 140px; accent-color: var(--accent); }
+.zoom-slider output { min-width: 42px; }
+#views { display: inline-flex; align-items: center; gap: 5px; }
 .frame { position: relative; width: calc(var(--zoom, 1) * 100%); height: calc(var(--zoom, 1) * 100%); }
 .art, .peek { position: absolute; inset: 10px; }
 .art { display: grid; place-items: center; text-align: center; }
