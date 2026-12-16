@@ -230,6 +230,12 @@ const SvgEngine = (() => {
       pending = null;
       svg().catch(() => {}); // (asked now, while Apex traces; a failure shows when a mode asks)
     },
+    /** an SVG already in hand (an imported SVG: the truth), used as this engine's answer; nothing is sent */
+    use(text) {
+      ctrl?.abort();
+      file = null;
+      pending = Promise.resolve({ text, ms: 0, cached: false, hit: false });
+    },
     removed: () => result(true),
     preserved: () => result(false),
     /** what the engine said it ran for this image (Vexel API: tracer / preset / upscaler), or null */
@@ -246,4 +252,5 @@ const SvgEngine = (() => {
 const VectorizerAI = SvgEngine("Vectorizer.AI", "/api/vectorizer-ai");
 const VexelV4 = SvgEngine("Vexel v4-r1", "/api/vexel?upscale=v4-r1", "/api/vexel/queue");
 // Vexel's evaluator API: the method picked on the page (state.vexelMethod, app.js), asked when the call goes out
+const Truth = SvgEngine("The imported file", null); // (an SVG import: every panel shows it as it is, never vectorized)
 const VexelApi = SvgEngine("Vexel API", () => `/api/vexel-api?method=${encodeURIComponent(state.vexelMethod ?? "")}`);

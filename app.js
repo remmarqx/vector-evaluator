@@ -736,7 +736,7 @@ fetch("/api/vexel-api/methods")
   });
 $("vexel-method").addEventListener("change", (ev) => {
   state.vexelMethod = ev.target.value;
-  if (!state.file) return;
+  if (!state.file || state.truth) return; // (an SVG import isn't vectorized: a method change changes nothing)
   VexelApi.start(state.file); // (the new method's call goes out now)
   const gen = state.gen;
   runVexelApi(gen).then(() => autoReview(gen)); // (a new output: reviewed again with the others)
@@ -750,8 +750,6 @@ function sniff(b) {
   const at = (i, ...xs) => xs.every((x, k) => b[i + k] === x), text = (i, t) => [...t].every((c, k) => b[i + k] === c.charCodeAt(0));
   if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "png";
   if (at(0, 0xff, 0xd8, 0xff)) return "jpeg";
-  if (text(0, "RIFF") && text(8, "WEBP")) return "webp";
-  if (text(0, "GIF87a") || text(0, "GIF89a")) return "gif";
   const head = new TextDecoder().decode(b.subarray(0, 4096)).replace(/^\uFEFF/, "");
   if (/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i.test(head)) return "svg";
   return null;
@@ -762,12 +760,13 @@ function sniff(b) {
   console.assert(sniff(T('<?xml version="1.0"?>\n<!-- by hand -->\n<svg xmlns="http://www.w3.org/2000/svg">')) === "svg" && sniff(T("<svg>")) === "svg", "sniff: svg");
   console.assert(sniff(T("<html><svg>")) === null && sniff(T("hello")) === null && sniff(B()) === null, "sniff: not an image");
 }
-/** the file checked, and ready for every engine -> { file (a PNG for an SVG), kind, url, img } or throws a plain message */
+/** the file checked -> { file, kind, url (what the original shows), img (the picture measured against), svg (an SVG's text) }
+ *  or throws a plain message. An SVG is also drawn to a PNG: the picture every output is measured against */
 async function readImport(file) {
   if (file.size > IMPORT_MAX) throw new Error(`${file.name} is ${(file.size / 1048576).toFixed(1)} MB; the most is 20 MB.`);
   if (!file.size) throw new Error(`${file.name} is empty.`);
   const kind = sniff(new Uint8Array(await file.slice(0, 4096).arrayBuffer()));
-  if (!kind) throw new Error(`${file.name} isn't a PNG, JPG or SVG (or WebP or GIF) inside, whatever its name says.`);
+  if (!kind) throw new Error(`${file.name} isn't a PNG, JPG (JPEG) or SVG inside, whatever its name says.`);
   const decode = (url) => new Promise((ok, bad) => {
     const img = new Image();
     img.onload = () => (img.naturalWidth ? ok(img) : bad(new Error("no size")));
@@ -777,7 +776,7 @@ async function readImport(file) {
   if (kind !== "svg") {
     const url = URL.createObjectURL(file);
     const img = await decode(url).catch(() => { URL.revokeObjectURL(url); throw new Error(`${file.name} looks like a ${kind.toUpperCase()} but couldn't be read (damaged?).`); });
-    return { file, kind, url, img };
+    return { file, kind, url, img, svg: null };
   }
   // an SVG: drawn once to a PNG at its own size (or SVG_SIDE on its long side), which every engine then traces
   const text = await file.text(), doc = new DOMParser().parseFromString(text, "image/svg+xml"), root = doc.documentElement;
@@ -790,25 +789,24 @@ async function readImport(file) {
   root.setAttribute("width", w);
   root.setAttribute("height", h);
   if (!root.getAttribute("viewBox") && own.every((x) => x > 0)) root.setAttribute("viewBox", `0 0 ${own[0]} ${own[1]}`);
+  // (an <img> draws it: its scripts never run and it can't load anything from outside; the original shows the SVG itself)
   const svgUrl = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(doc)], { type: "image/svg+xml" }));
-  try { // (an <img> draws it: its scripts never run and it can't load anything from outside)
-    const im = await decode(svgUrl).catch(() => { throw new Error(`${file.name} is an SVG the browser couldn't draw.`); });
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    c.getContext("2d").drawImage(im, 0, 0, w, h);
-    const png = await new Promise((ok) => c.toBlob(ok, "image/png"));
-    const out = new File([png], file.name.replace(/\.svg$/i, "") + ".png", { type: "image/png" }), url = URL.createObjectURL(out);
-    return { file: out, kind, url, img: await decode(url) };
-  } finally {
-    URL.revokeObjectURL(svgUrl);
-  }
+  const im = await decode(svgUrl).catch(() => { URL.revokeObjectURL(svgUrl); throw new Error(`${file.name} is an SVG the browser couldn't draw.`); });
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  c.getContext("2d").drawImage(im, 0, 0, w, h);
+  const png = await new Promise((ok) => c.toBlob(ok, "image/png"));
+  const out = new File([png], file.name.replace(/\.svg$/i, "") + ".png", { type: "image/png" }), pngUrl = URL.createObjectURL(out);
+  const img = await decode(pngUrl);
+  URL.revokeObjectURL(pngUrl);
+  return { file: out, kind, url: svgUrl, img, svg: text };
 }
 
 async function load(input) {
-  let file, kind, url, img;
+  let file, kind, url, img, svg;
   try {
-    ({ file, kind, url, img } = await readImport(input));
+    ({ file, kind, url, img, svg } = await readImport(input));
   } catch (e) {
     $("file-text").textContent = e.message + (state.img ? ` Still showing ${state.file.name.replace(/\.png$/, "")}.` : "");
     return null;
@@ -816,6 +814,7 @@ async function load(input) {
   img.alt = input.name;
   const gen = ++state.gen; // (results that arrive for an earlier image are dropped)
   state.ai = state.ocr = null; // (AI checks belong to one image)
+  state.truth = kind === "svg"; // (an SVG: not vectorized; every result is the SVG itself)
   if (state.url) URL.revokeObjectURL(state.url);
   Object.assign(state, {
     name: file.name.replace(/\.[^.]+$/, ""),
@@ -831,16 +830,20 @@ async function load(input) {
   const dim = `${img.naturalWidth} × ${img.naturalHeight} px`;
   $("file-chip").classList.add("loaded");
   $("file-text").innerHTML = `${esc(input.name)} <span class="mono">· ${dim} · ${kb}</span>`;
-  $("original").replaceChildren(img);
+  const shown = new Image(); // (the original as imported: an SVG shown as itself, sharp at every zoom)
+  shown.alt = input.name;
+  shown.src = url;
+  $("original").replaceChildren(shown);
   $("f-dim").textContent = dim;
   $("f-size").textContent = kb;
-  $("f-format").textContent = kind === "svg" ? `SVG (Vector, drawn at ${dim} for tracing)` : `${kind.toUpperCase()} (Raster)`;
+  $("f-format").textContent = kind === "svg" ? "SVG (Vector): not vectorized, every result is this SVG" : `${kind.toUpperCase()} (Raster)`;
   $("f-palette").textContent = "…";
   $("swatches").innerHTML = '<span class="muted small">Tracing…</span>';
 
   const running = ENGINES.filter((e) => e.run);
-  for (const e of running) for (const m of MODES) resetPanel($(`${e.id}-${m.id}`), e.ownFrame ? "Waiting for Apex to finish…" : "Tracing…");
+  for (const e of running) for (const m of MODES) resetPanel($(`${e.id}-${m.id}`), state.truth ? "The imported SVG…" : e.ownFrame ? "Waiting for Apex to finish…" : "Tracing…");
   document.querySelectorAll(".peek").forEach((p) => (p.src = url));
+  if (state.truth) return truthRun(svg, running, gen);
   const frame = DTP.Vectorize.workSize(img.naturalWidth, img.naturalHeight); // the tracer's own pixels
   // (tracing holds the page a few seconds: let "Tracing…" paint first)
   ENGINES.forEach((e) => e.run?.start?.(file)); // (the API and Vexel calls go out now, while Apex traces)
@@ -891,6 +894,36 @@ async function load(input) {
   }
   autoReview(gen); // (every engine has finished: Claude's review starts by itself)
   return gen; // (this image finished; earlier returns: it didn't, or another came in)
+}
+
+/** an SVG import: the truth compared with the truth. No vectorizer runs (no API call, no credit); each engine's panels
+ *  show the SVG as it is, in both modes (its background kept: nothing to erase from the truth), measured and scored like
+ *  any output; the Ranking, Claude's review and the report follow as usual */
+async function truthRun(svg, running, gen) {
+  Truth.use(svg);
+  state.bg = null;
+  document.querySelector('[data-engine="vexel-api"] .engine-head .sub').textContent = "not run: an imported SVG isn't vectorized"; // (not the last image's "ran …")
+  const truth = { removed: Truth.preserved, preserved: Truth.preserved };
+  let source = null;
+  for (const e of running) for (const m of MODES) {
+    await nextFrame();
+    if (gen !== state.gen) return;
+    const v = await show({ ...e, run: truth, ownFrame: true, again: false }, m, null); // (again: nothing to re-run)
+    if (!v) continue;
+    source ||= v;
+    const id = `${e.id}-${m.id}`;
+    state.results[id].mode = "preserved"; // (measured against the SVG as it is, in both modes)
+    $(id).querySelector(".stats").textContent += " · the imported SVG, not vectorized";
+    await evaluate(id, "preserved");
+  }
+  if (gen !== state.gen) return;
+  Object.keys(state.results).forEach(renderEval);
+  $("f-palette").textContent = source ? `${new Set(source.layers.map((L) => L.hex)).size} colors` : "—";
+  $("swatches").innerHTML = source
+    ? [...new Set(source.layers.map((L) => L.hex))].map((h) => `<span class="swatch"><i class="sw" style="background:${esc(h)}"></i>${esc(h)}</span>`).join("")
+    : '<span class="muted small">None found</span>';
+  autoReview(gen);
+  return gen;
 }
 
 $("file").addEventListener("change", (e) => {

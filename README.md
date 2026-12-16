@@ -35,13 +35,19 @@ above the results, doesn't snap).
 
 ## Importing an image
 
-**Import Image…** takes a **PNG, JPG or SVG** (WebP and GIF too), up to 20 MB, and shows it at once as the original.
-Each file is checked by what's inside, not its name: a renamed text file, a web page saved as `.svg`, an empty or damaged
-file, or one over 20 MB is refused with the reason, and the image already on screen stays. An SVG is drawn once to a
-PNG at its own size (or 1000 px on its long side when it doesn't say, never over 4000 px), and that picture is what
-every engine traces; the sidebar says *SVG (Vector, drawn at … for tracing)*. It's drawn as a picture, so any script
-inside it never runs and it can't load anything from the web. **Report → A set of images…** checks each file the same way
-and marks a refused one as an error.
+**Import Image…** takes a **PNG, JPG (JPEG) or SVG**, up to 20 MB, and shows it at once as the original. Each file is
+checked by what's inside, not its name: a renamed text file, a web page saved as `.svg`, a WebP or GIF, an empty or
+damaged file, or one over 20 MB is refused with the reason, and the image already on screen stays.
+
+**An SVG is the truth, not vectorized.** No vectorizer runs (no Vectorizer.AI credit, no Vexel call): the original
+shows the SVG itself, and every engine's panels, in both modes, show that same SVG as it is (its background kept:
+there's nothing to erase from the truth). Each is measured and scored like any output, against the SVG drawn as a
+picture at its own size (or 1000 px on its long side when it doesn't say, never over 4000 px), so it scores 100 and the
+Ranking, Claude's review and the report follow from there: the truth compared with the truth. The difference map can
+still show a fraction of a percent of edge pixels, from smoothing at the edges, which costs no points. Any script inside
+an SVG never runs and it can't load anything from the web. An SVG with text, embedded pictures or `<use>` references
+isn't read yet (convert its text to outlines). **Report → A set of images…** checks each file the same way and marks a
+refused one as an error.
 
 ## Apex DTP
 
