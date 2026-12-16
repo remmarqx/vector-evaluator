@@ -566,6 +566,9 @@ if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
     server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"Vector Evaluator on http://localhost:{port}/  (Ctrl+C stops it)", flush=True)
+    with closing(reports_db()) as db:  # (the reports database: a file on disk, kept when the app stops)
+        n, archived = db.execute("SELECT COUNT(*), COALESCE(SUM(archived), 0) FROM reports").fetchone()
+    print(f"Reports database: {REPORTS_DB} ({n} reports, {archived} archived)", flush=True)
     vexel_proc = start_vexel()
     vexel_api_proc = start_vexel(VEXEL_API_URL, "start:api", "api.js", VEXEL_API_LOG, "Vexel API")
     if os.name != "nt":  # (closing the Terminal window, or a kill: stop Vexel too)

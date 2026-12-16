@@ -149,14 +149,17 @@ on the next import.
   each image's state (waiting, vectorizing *k* of *n* results, Claude reviewing, done, or why not) and the overall
   progress. **Stop after this image** ends it early with what's done. Then one page sums up each method and mode across
   the set (averages, pass rate, mean place and times ranked 1st, the metrics it fails most and on which images, what's
-  hard to edit, Claude's reasons), followed by each image with its Ranking, Claude's findings and the AI Assisted verdict.
+  hard to edit, Claude's reasons), followed by each image with its original, Ranking, Claude's findings (with the marked
+  picture of each output Claude found faults on) and the AI Assisted verdict.
 
 Either way the report opens in a report page over the app, nothing downloaded: **Open in a new tab**, **Export page
 (HTML)**, **Export data (JSON)** or **Close** (Esc). The page also carries its numbers as JSON in
 `<script id="evaluator-data">`, for tools and training sets.
 
 Reports are recorded in a database: `.data/reports.db` next to `serve.py` (SQLite, built into Python; not in git, and
-never served as a file). Recorded are:
+never served as a file). It is a file on disk, so reports stay when the app stops, restarts or the computer restarts;
+each one is written to disk before the app says "Recorded". `serve.py` prints where it is and how many reports it holds
+when it starts. To back it up, copy that file while the app is stopped; any SQLite tool opens it. Recorded are:
 - **every import**, while **Report → Record each import** is on (it is by default): once every engine and Claude's
   review are done, the image's full report is recorded and its name shows "· recorded". **This image** doesn't record
   the same import twice.

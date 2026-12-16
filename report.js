@@ -10,7 +10,8 @@ const Report = (() => {
   const num = (x) => (x == null ? "–" : Math.round(x));
   const imgOf = (url) => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error("a picture didn't draw")); im.src = url; });
 
-  /** the current image's report data; visuals: with pictures (the output, its fault spots) and its SVG */
+  /** the current image's report data; visuals: true = with pictures (the output, its fault spots, Claude's marks) and its
+   *  SVG; "claude" = the original and Claude's marked pictures only (a set: kept small) */
   async function collect(visuals) {
     const size = fit(MAX);
     const original = visuals ? (await paint(drawOriginal, size)).toDataURL() : null;
@@ -55,20 +56,22 @@ const Report = (() => {
         const t = await textCheck(id);
         o.aiAssisted = { ...withAI(r.vmVerdict, a, t), textCheck: t.error ? { error: t.error } : { original: t.orig, output: t.out, differs: t.differs } };
       }
-      if (visuals && r?.m) {
+      if (r?.m && (visuals === true || (visuals === "claude" && a?.findings?.length))) {
         const base = await paint(drawSvg(r.m.raw.svgAt(...size)), size);
-        o.picture = base.toDataURL();
-        o.svg = r.svg;
-        // where each metric under 5 found its faults, over the output
-        o.spots = [];
-        for (const row of r.vmRows.filter((x) => x.score != null && x.score < 5 && hasSpots(r.vm.spots.by[x.id]))) {
-          const spot = await imgOf(spotImage(r.vm.spots.by[row.id], r.vm.spots.w, r.vm.spots.h).url);
-          const c = await paint((g, w, h) => { g.drawImage(base, 0, 0); g.globalAlpha = 0.85; g.drawImage(spot, 0, 0, w, h); }, size);
-          o.spots.push({ metric: row.id, name: row.name, score: row.score, picture: c.toDataURL() });
+        if (visuals === true) {
+          o.picture = base.toDataURL();
+          o.svg = r.svg;
+          // where each metric under 5 found its faults, over the output
+          o.spots = [];
+          for (const row of r.vmRows.filter((x) => x.score != null && x.score < 5 && hasSpots(r.vm.spots.by[x.id]))) {
+            const spot = await imgOf(spotImage(r.vm.spots.by[row.id], r.vm.spots.w, r.vm.spots.h).url);
+            const c = await paint((g, w, h) => { g.drawImage(base, 0, 0); g.globalAlpha = 0.85; g.drawImage(spot, 0, 0, w, h); }, size);
+            o.spots.push({ metric: row.id, name: row.name, score: row.score, picture: c.toDataURL() });
+          }
         }
-        if (a?.findings?.length) { // (Claude's own marks, over the output)
+        if (a?.findings?.length) { // (Claude's own marks, over the output on white: a JPEG, a tenth of a PNG's size)
           const marks = await imgOf(claudeImage(a.findings, ...size));
-          o.claudePicture = (await paint((g, w, h) => { g.drawImage(base, 0, 0); g.drawImage(marks, 0, 0, w, h); }, size)).toDataURL();
+          o.claudePicture = (await paint((g, w, h) => { g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(base, 0, 0); g.drawImage(marks, 0, 0, w, h); }, size)).toDataURL("image/jpeg", 0.85);
         }
       }
       if (r || error) outputs.push(o);
@@ -104,7 +107,7 @@ ul{margin:4px 0;padding-left:20px}`;
       (ed ? `<p><b>Editability ${ed.score}:</b> ${esc(ed.note)}</p>` : "") +
       (o.metrics ? `<details><summary>All metrics</summary><table><tr><th>Metric</th><th>Score</th><th>Measured</th></tr>${o.metrics.map((m) =>
         `<tr><td>${esc(m.id)} ${esc(m.name)}</td><td>${m.score ?? "N/A"}</td><td>${esc(m.value ?? "")}</td></tr>`).join("")}</table></details>` : "") +
-      (o.picture ? `<div class="pics"><figure><img src="${o.picture}" alt=""><figcaption>The output</figcaption></figure>${(o.spots || []).map((s) =>
+      (o.picture || o.claudePicture ? `<div class="pics">${o.picture ? `<figure><img src="${o.picture}" alt=""><figcaption>The output</figcaption></figure>` : ""}${(o.spots || []).map((s) =>
         `<figure><img src="${s.picture}" alt=""><figcaption>${esc(s.metric)} ${esc(s.name)} (${s.score} of 5): where, in pink</figcaption></figure>`).join("")}` +
         `${o.claudePicture ? `<figure><img src="${o.claudePicture}" alt=""><figcaption>Where Claude sees faults (numbered as above)</figcaption></figure>` : ""}</div>` : "") +
       `</div>`;
@@ -291,7 +294,7 @@ ul{margin:4px 0;padding-left:20px}`;
         try {
           await load(f);
           for (let t = 0; t < 900 && aiIds().length && (!state.ai || state.ai.status === "running" || state.aiAgain); t++) await sleep(1000); // (its review)
-          reports.push(await collect(false));
+          reports.push(await collect("claude"));
           const fails = reports.at(-1).outputs.filter((o) => o.error).length;
           mark(current, fails ? `Done (${fails} output${fails === 1 ? "" : "s"} with no result)` : "Done", "done");
         } catch (e) {
