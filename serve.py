@@ -455,6 +455,35 @@ def list_reports():
     return 200, json.dumps(out).encode(), "application/json"
 
 
+OUTCOMES = {}  # (report id -> its outcomes: a report never changes, so each is read once)
+REPORT_DATA = re.compile(r'<script type="application/json" id="evaluator-data">(.*?)</script>', re.S)
+
+
+def report_outcomes():
+    """every output of every report that isn't archived, for the Reports page's Methods view (newest report first):
+    [{report, kind, made, image, engine, method, mode, accuracy, combined, verdict, error}]"""
+    with closing(reports_db()) as db:
+        ids = db.execute("SELECT id, kind, made FROM reports WHERE archived = 0 ORDER BY made DESC, id DESC").fetchall()
+        for rid, kind, made in ids:
+            if rid in OUTCOMES:
+                continue
+            m = REPORT_DATA.search(db.execute("SELECT html FROM reports WHERE id = ?", (rid,)).fetchone()[0])
+            try:
+                d = json.loads(m.group(1)) if m else {}
+            except ValueError:
+                d = {}
+            rows = []
+            for im in d.get("images", [d] if "outputs" in d else []):
+                for o in im.get("outputs", []):
+                    rows.append({"report": rid, "kind": kind, "made": made, "image": im.get("image", ""), "engine": o.get("engine"),
+                                 "benchmark": bool(o.get("benchmark")), "method": (o.get("method") or "").split(" (ran")[0] or None,
+                                 "mode": "removed" if str(o.get("mode", "")).endswith("removed") else "kept",
+                                 "accuracy": o.get("accuracy"), "combined": (o.get("ranking") or {}).get("combined"),
+                                 "verdict": o.get("verdict"), "error": o.get("error")})
+            OUTCOMES[rid] = rows
+    return 200, json.dumps([x for rid, _, _ in ids for x in OUTCOMES[rid]]).encode(), "application/json"
+
+
 def report_page(rid):
     with closing(reports_db()) as db:
         row = db.execute("SELECT html FROM reports WHERE id = ?", (rid,)).fetchone()
@@ -466,6 +495,7 @@ def change_report(rid, raw):
     with closing(reports_db()) as db, db:
         if raw is None:
             n = db.execute("DELETE FROM reports WHERE id = ?", (rid,)).rowcount
+            OUTCOMES.pop(rid, None)
         else:
             try:
                 archived = json.loads(raw)["archived"]
@@ -502,6 +532,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send(200, json.dumps({"configured": bool(api_key())}).encode(), "application/json")
         if path == "/api/reports":
             return self.send(*list_reports())
+        if path == "/api/reports/outcomes":
+            return self.send(*report_outcomes())
         if path.startswith("/api/reports/") and REPORT_ID.fullmatch(path[13:]):
             return self.send(*report_page(path[13:]))
         if path == "/api/vexel-api/methods":

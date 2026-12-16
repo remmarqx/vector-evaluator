@@ -208,7 +208,14 @@ when it starts. To back it up, copy that file while the app is stopped; any SQLi
   the same import twice.
 - **every set** run from **Report → A set of images…**, even one stopped early.
 
-**Report → All reports** (or http://localhost:8765/reports.html) shows **Imports** and **Sets** apart:
+**Report → All reports** (or http://localhost:8765/reports.html) has three views, laid out like Vexel's Method
+Performance Analysis page:
+- **Methods**: every output of every report that isn't archived, per method and mode (each image counted once, from its
+  latest report). Two cards: the outcomes (scored, input rejections, failures and timeouts) and how many methods scored
+  every image and beat Vectorizer.AI. Then a table: images scored, the method's average and Vectorizer.AI's on the same
+  images, the difference, wins, ties (within 2 points) and losses per image, rejections and failures. **Accuracy** (the
+  Vector Metrics score) or **Combined** (the Ranking's); search, engine, mode and outcome filters, sort by any column,
+  click a method for its images (each with a link to its report), and **Export CSV** of the table as shown.
 - **Imports**: each recorded image with its date, time, how many reports (imports and sets) used it, and its best
   method and combined score.
 - **Sets**: each set with its date, time, its images (each a link to its section of the set report) and the method with
