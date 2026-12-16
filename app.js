@@ -979,66 +979,67 @@ function syncBlind() {
   $("rank-reveal").textContent = rank.shown ? "Hide names" : "Reveal names";
 }
 /** one output's scores for the ranking: the methods' rows, or the benchmark's line (bench) */
-function rankRows(bench = false) {
+function rankRows(bench = false, mode = rank.mode) {
   const ai = state.ai?.status === "done" ? state.ai.data.results : {};
   return (bench ? ENGINES.filter((e) => e.id === BENCH) : METHODS.filter((e) => e.run)).map((e) => {
-    const id = `${e.id}-${rank.mode}`, r = state.results[id], t = rank.typed[id] || {};
+    const id = `${e.id}-${mode}`, r = state.results[id], t = rank.typed[id] || {};
     const claude = ai[id] && !ai[id].error ? anchored(ai[id].rating) : null;
-    const row = { id, e, has: !!r, label: rank.blind[e.id] ? `Output ${rank.blind[e.id]}` : e.name, a: r && r.vmTotal != null ? Math.round(r.vmTotal) : null,
+    const row = { id, e, mode, has: !!r, label: rank.blind[e.id] ? `Output ${rank.blind[e.id]}` : e.name, a: r && r.vmTotal != null ? Math.round(r.vmTotal) : null,
       fail: r?.vmVerdict === "Fail" ? r.vmWhy || { simple: [], tech: [] } : null, claude, v: t.v ?? claude, auto: r?.edit ?? null, ed: t.e ?? r?.edit?.score ?? null };
     row.c = row.a != null && row.v != null && row.ed != null ? Math.round(RANK_W.a * row.a + RANK_W.v * row.v + RANK_W.e * row.ed) : null;
     return row;
   }).sort((x, y) => (y.c ?? -1) - (x.c ?? -1) || x.label.localeCompare(y.label));
 }
+/** the Ranking panel: both modes in one list, best first (Vexel's ranking, cut to what a side panel needs: a place badge,
+ *  the name with its mode, one bar for the combined score); a row opens for its three scores' details, why it fails and
+ *  a typed score */
 function renderRank() {
   if (!rank.open) return;
-  const rows = rankRows(), list = $("rank-list");
+  const list = $("rank-list");
   // (scores arrive while someone types: keep their place in the field they're in, wherever its row moves)
   const a = list.contains(document.activeElement) && document.activeElement.dataset.k ? [document.activeElement.dataset.id, document.activeElement.dataset.k] : null;
-  if (!state.img) return (list.innerHTML = '<li class="muted small">Import an image to rank its outputs.</li>');
-  let place = 0, prev = null;
-  const bar = (name, x, why = "") => `<div class="rk-c"${why ? ` title="${esc(why)}"` : ""}><span>${name} <b class="mono">${x ?? "–"}</b></span><i style="--w:${x ?? 0}%"></i></div>`;
-  const field = (row, k, name, ph) =>
-    `<label class="rk-in"><span>${name}</span><input type="number" min="0" max="100" step="1" inputmode="numeric" data-id="${row.id}" data-k="${k}"` +
-    ` value="${rank.typed[row.id]?.[k] ?? ""}" placeholder="${ph}" aria-label="${name} for ${rank.shown ? esc(row.e.name) : row.label}, 0 to 100"></label>`;
-  // how Visual and Editability fill in, with Claude's assistance: one line, opened when wanted; where the review
-  // stands always shows
   const ai = state.ai;
-  const status = ai?.status === "running" ? "<b>Claude is reviewing now (a minute or two)…</b>"
-    : ai?.status === "error" ? `<b class="fail">Claude's review failed: ${esc(ai.error)}</b>`
-    : !ai ? "Claude's review starts when every engine has finished." : "";
-  const howTo = `<li class="rk-how small"><details${rank.how ? " open" : ""}><summary>How Visual and Editability are scored</summary>` +
-    "<p><b>Visual</b>: once every output is ready, Claude reviews them blind for smudges, stray shapes, color bleed, jagged " +
-    "edges and broken borders. <b>Editability</b>: the largest color area is recolored in each SVG, scoring whether all of it " +
-    "changed, nothing around it did, and how many shapes it took. 100 = no issues, 80 = minor, 50 = major, 0 = unusable; " +
-    "a score you type replaces either.</p></details>" + (status ? `<div class="rk-status">${status}</div>` : "") + "</li>";
-  list.innerHTML = howTo + rows.map((row) => {
-    if (row.c != null) place = prev != null && prev - row.c <= TIE ? place : place + 1; // (a tie shares the place above)
-    const tie = row.c != null && prev != null && prev - row.c <= TIE;
-    if (row.c != null) prev = row.c;
-    return rowHTML(row, row.c == null ? "–" : place + (tie ? "=" : ""), rank.shown ? esc(row.e.name) : row.label, "");
+  $("rank-status").innerHTML = !state.img ? "" : ai?.status === "running" ? "Claude is reviewing the results now (a minute or two): Visual fills in after."
+    : ai?.status === "error" ? `<span class="fail">Claude's review failed: ${esc(ai.error)}</span>` : !ai ? "Visual fills in once every engine has finished and Claude has looked." : "";
+  if (!state.img) return (list.innerHTML = '<li class="muted small">Import an image to rank its results.</li>');
+  const rows = MODES.flatMap((m) => rankRows(false, m.id)).sort((x, y) => (y.c ?? -1) - (x.c ?? -1) || x.label.localeCompare(y.label) || x.mode.localeCompare(y.mode));
+  let place = 0, prev = null;
+  list.innerHTML = rows.map((row) => {
+    const tie = row.c != null && prev != null && prev - row.c <= TIE; // (a tie shares the place above)
+    if (row.c != null) (place = tie ? place : place + 1), (prev = row.c);
+    return rowHTML(row, row.c == null ? null : place, tie);
   }).join("") +
     // the benchmark: scored the same way, never ranked among the methods
-    rankRows(true).map((row) => rowHTML(row, "", 'Vectorizer.AI <span class="muted small">benchmark</span>', " rk-bench")).join("");
+    MODES.flatMap((m) => rankRows(true, m.id)).map((row) => rowHTML(row, null, false, true)).join("");
   if (a) list.querySelector(`input[data-id="${a[0]}"][data-k="${a[1]}"]`)?.focus();
   const tech = document.body.classList.contains("why-tech-on");
   list.querySelectorAll(".why-switch button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.tech === "1") === tech)));
-  function rowHTML(row, placeText, name, cls) {
-    const missing = !row.has ? "an output" : row.a == null ? "accuracy" : row.v == null ? "visual" : row.ed == null ? "editability" : "";
-    return `<li class="rk-row${cls}">` +
-      `<div class="rk-top"><span class="rk-place mono">${placeText}</span><span class="rk-name">${name}</span>` +
-      `<span class="rk-score">${row.c ?? `<span class="muted small">Needs ${missing}</span>`}</span></div>` +
-      `<div class="rk-bars">${bar("Accuracy", row.a)}${bar("Visual", row.v, row.claude != null ? "Claude's blind rating, on the sheet's anchors" : "")}${bar("Editability", row.ed, row.auto?.note || "")}</div>` +
-      // why it fails: shut until asked for (one row at a time or all), then Simple | Technical, as the details' ⓘ
-      (row.fail ? `<div class="rk-fail"><button class="rk-why" type="button" data-id="${row.id}" aria-expanded="${rank.why.has(row.id)}">Fails Vector Metrics · Why?</button>` +
-        `<div class="rk-why-box small"${rank.why.has(row.id) ? "" : " hidden"}>${WHY_SWITCH}` +
-        `<ul class="why-simple">${row.fail.simple.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` +
-        `<ul class="why-tech">${row.fail.tech.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` +
-        `<p>Check it before accepting it, whatever its rank.</p></div></div>` : "") +
-      (row.has ? `<div class="rk-ins">${field(row, "v", "Visual", row.claude != null ? `Claude ${row.claude}` : "0–100")}${field(row, "e", "Editability", "0–100")}</div>` : "") +
+  function rowHTML(row, place, tie, bench = false) {
+    const open = rank.why.has(row.id), name = bench ? "Vectorizer.AI" : rank.shown ? esc(row.e.name) : row.label;
+    const missing = !row.has ? "no result" : row.a == null ? "needs accuracy" : row.v == null ? "needs visual" : row.ed == null ? "needs editability" : "";
+    const field = (k, label, ph) => `<label class="rk-in"><span>${label}</span><input type="number" min="0" max="100" step="1" inputmode="numeric" data-id="${row.id}" data-k="${k}"` +
+      ` value="${rank.typed[row.id]?.[k] ?? ""}" placeholder="${ph}" aria-label="Your ${label} score for ${name}, ${MODE_TAG[row.mode]}, 0 to 100"></label>`;
+    const part = (label, x, note) => `<span${note ? ` title="${esc(note)}"` : ""}>${label} <b class="mono">${x ?? "–"}</b>${rank.typed[row.id]?.[label === "Visual" ? "v" : "e"] != null && label !== "Accuracy" ? " (yours)" : ""}</span>`;
+    return `<li class="rk-row${bench ? " rk-bench" : ""}${place && place <= 3 ? ` rk-p${place}` : ""}">` +
+      `<div class="rk-top" role="button" tabindex="0" data-id="${row.id}" aria-expanded="${open}">` +
+      `<span class="rk-badge mono">${bench ? "–" : place ? place + (tie ? "=" : "") : "–"}</span>` +
+      `<span class="rk-name"><b>${name}</b><span class="rk-tags"><span class="rk-tag">${MODE_TAG[row.mode]}</span>` +
+      `${bench ? '<span class="rk-tag">benchmark</span>' : ""}${row.fail ? '<span class="rk-tag rk-tag-fail" title="Fails Vector Metrics: check it before accepting it, whatever its rank">Fails</span>' : ""}</span></span>` +
+      `<span class="rk-score">${row.c != null ? `<i style="--w:${row.c}%"></i><b class="mono">${row.c}</b>` : `<span class="muted small">${missing}</span>`}</span></div>` +
+      `<div class="rk-parts small">${part("Accuracy", row.a)} · ${part("Visual", row.v, row.claude != null ? `Claude's blind rating: ${row.claude}` : "")} · ${part("Editability", row.ed, row.auto?.note || "")}</div>` +
+      (open ? `<div class="rk-more small">` +
+        (row.fail ? `<div class="rk-why-box"><b class="fail">Fails Vector Metrics</b> ${WHY_SWITCH}` +
+          `<ul class="why-simple">${row.fail.simple.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` +
+          `<ul class="why-tech">${row.fail.tech.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` +
+          `<p>Check it before accepting it, whatever its rank.</p></div>` : "") +
+        (row.auto?.note ? `<p class="muted">Editability: ${esc(row.auto.note)}</p>` : "") +
+        (row.has ? `<p class="muted">Your own score replaces Claude's (Visual) or the recolor test's (Editability):</p>` +
+          `<div class="rk-ins">${field("v", "Visual", row.claude != null ? `Claude ${row.claude}` : "0–100")}${field("e", "Editability", row.auto ? `test ${row.auto.score}` : "0–100")}</div>` : "") +
+        `</div>` : "") +
       `</li>`;
   }
 }
+const MODE_TAG = { removed: "Removed", preserved: "Kept" };
 function openRank(on) {
   rank.open = on;
   $("rank").hidden = !on;
@@ -1053,29 +1054,30 @@ $("rank-open").addEventListener("click", () => openRank(!rank.open));
 $("rank-close").addEventListener("click", () => { openRank(false); $("rank-open").focus(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rank.open) { openRank(false); $("rank-open").focus(); } });
 $("rank-reveal").addEventListener("click", () => { rank.shown = !rank.shown; syncBlind(); renderRank(); });
-$("rank-mode").addEventListener("click", (e) => {
-  const b = e.target.closest("button");
-  if (!b) return;
-  pick($("rank-mode"), b);
-  rank.mode = b.dataset.mode;
-  renderRank();
-});
+// the ⓘ: how the ranking works, shut by a second click, Escape or a click elsewhere
+const about = (on) => { $("rank-about").hidden = !on; $("rank-info").setAttribute("aria-expanded", String(on)); };
+$("rank-info").addEventListener("click", () => about($("rank-about").hidden));
+document.addEventListener("click", (e) => !$("rank-about").hidden && !e.target.closest("#rank-about, #rank-info") && about(false));
+document.addEventListener("keydown", (e) => { // (Escape shuts the pop-up only, not the panel under it)
+  if (e.key !== "Escape" || $("rank-about").hidden) return;
+  e.stopPropagation();
+  about(false);
+  $("rank-info").focus();
+}, true);
 // typing is kept as it goes (a redraw mid-typing keeps it); leaving the field re-ranks
 const typedScore = (f) => {
   const n = f.value === "" ? null : Math.max(0, Math.min(100, Math.round(Number(f.value))));
   (rank.typed[f.dataset.id] ||= {})[f.dataset.k] = Number.isFinite(n) ? n : null;
 };
+// a row opens (or shuts) for its details: why it fails, the editability test, your own scores
+const toggleRow = (top) => { rank.why.has(top.dataset.id) ? rank.why.delete(top.dataset.id) : rank.why.add(top.dataset.id); renderRank(); };
+$("rank-list").addEventListener("keydown", (e) => { const top = e.target.closest(".rk-top"); if (top && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleRow(top); } });
 $("rank-list").addEventListener("click", (e) => {
-  const w = e.target.closest(".rk-why");
-  if (w) {
-    rank.why.has(w.dataset.id) ? rank.why.delete(w.dataset.id) : rank.why.add(w.dataset.id);
-    w.setAttribute("aria-expanded", String(rank.why.has(w.dataset.id)));
-    w.nextElementSibling.hidden = !rank.why.has(w.dataset.id);
-  }
+  const top = e.target.closest(".rk-top");
+  if (top) return toggleRow(top);
   const t = e.target.closest(".why-switch button");
   if (t) setTech(t.dataset.tech === "1"); // (the same choice as the details' ⓘ, everywhere)
 });
-$("rank-list").addEventListener("toggle", (e) => e.target.closest(".rk-how") && (rank.how = e.target.open), true); // (kept open through redraws)
 $("rank-list").addEventListener("input", (e) => e.target.dataset.k && typedScore(e.target));
 $("rank-list").addEventListener("change", (e) => {
   if (!e.target.dataset.k) return;

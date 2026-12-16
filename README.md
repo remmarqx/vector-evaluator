@@ -155,14 +155,18 @@ the revision the app uses. Same: it says so and changes nothing. Different: it l
 
 ## Ranking
 
-**Ranking** (top bar) opens a slim panel on the right that ranks one image's outputs on the team's Ranking Criterias
-sheet: **combined = 0.50 × Accuracy to original + 0.30 × Blind visual quality + 0.20 × SVG editability**, each 0-100.
-Background removed and Kept are ranked separately. A combined score shows only once all three are in; scores within
-2 points share a place (`2=`).
+**Ranking** (top bar) opens **Ranking for this image**, a slim panel on the right that ranks the imported image's
+results on the team's Ranking Criterias sheet: **combined = 0.50 × Accuracy to original + 0.30 × Blind visual quality +
+0.20 × SVG editability**, each 0-100. Its ⓘ explains it in plain words. Laid out like Vexel's ranking, cut to what a side
+panel needs: a place badge (1 gold, 2 silver, 3 bronze), the name with its tags, and a bar with the combined score, and
+under it the three scores. Both modes are in one list, each result tagged **Removed** (background taken out) or
+**Kept**, each scored against the matching original. A combined score shows only once all three are in; scores within
+2 points share a place (`2=`). Click a result (or Enter) for its details: why it fails, the editability test, and the
+boxes for your own scores.
 
-- **Accuracy** is the output's Vector Metrics score. An output that fails Vector Metrics is marked, whatever its rank:
-  **Fails Vector Metrics · Why?** opens its reasons, *Simple* (what you'd see) or *Technical* (each metric, its score, what
-  was measured and the gates), the same choice as the details' ⓘ.
+- **Accuracy** is the output's Vector Metrics score. An output that fails Vector Metrics is tagged **Fails**, whatever its
+  rank; its details give the reasons, *Simple* (what you'd see) or *Technical* (each metric, its score, what was measured
+  and the gates), the same choice as the details' ⓘ.
 - **Visual** is Claude's blind rating, put on the sheet's anchors (5 = 100, 4 = 80, 3 = 50, 2 = 25, 1 = 0; halves in
   between). Claude's review starts by itself once every engine has finished with the image (see AI Assisted).
 - **Editability** is the sheet's edit task, scripted (`edit.js`): the original's largest single-color area (its background
@@ -170,12 +174,12 @@ Background removed and Kept are ranked separately. A combined score shows only o
   Scored on the anchors from how much of the area changed (97% for 100, 90% for 80, 70% for 50) and how much outside it
   did (2% / 5% / 15% of its size), capped at 80 when the area takes over 3 shapes a piece and 50 over 10. Its numbers show
   when you point at the Editability bar. An output with no shape in that color scores 0.
-- A 0-100 typed in the panel replaces either. The panel says how both fill in, and when Claude's review is running.
+- A 0-100 typed in a result's details replaces either (marked "yours"). The panel says when Claude's review is running.
 
 While the panel is open, engine names are hidden: the outputs show as Output A, B, C (shuffled for each image) and
 the clues that give an engine away (its notes, timings, the benchmark comparison) are hidden too. **Reveal names** shows
-who is who. Vectorizer.AI isn't ranked among the methods: it's the **benchmark** line at the bottom, scored the same way
-(type its Visual and Editability too) so the methods can be read against it. Typed scores belong to the image and clear
+who is who. Vectorizer.AI isn't ranked among the methods: it's the **benchmark**, both modes under the line at the
+bottom, scored the same way (type its Visual and Editability too) so the methods can be read against it. Typed scores belong to the image and clear
 on the next import.
 
 ## Developer report

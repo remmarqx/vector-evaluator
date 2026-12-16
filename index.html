@@ -112,12 +112,21 @@
   </div>
 
   <aside class="rank" id="rank" aria-label="Ranking" hidden>
-    <div class="rank-head"><b>Ranking</b><button class="btn small" id="rank-close" type="button" aria-label="Close the ranking">✕</button></div>
-    <div class="seg" id="rank-mode" role="group" aria-label="Output mode">
-      <button data-mode="removed" aria-pressed="true">Background removed</button>
-      <button data-mode="preserved" aria-pressed="false">Kept</button>
+    <div class="rank-head"><b id="rank-title">Ranking for this image</b>
+      <button class="info rk-info" id="rank-info" type="button" aria-expanded="false" aria-controls="rank-about" title="How this ranking works">i</button>
+      <span class="grow"></span><button class="btn small" id="rank-close" type="button" aria-label="Close the ranking">✕</button></div>
+    <div class="rk-about small" id="rank-about" role="dialog" aria-label="How this ranking works" hidden>
+      <p><b>How each method did on the image you imported, best first.</b> Each result gets one combined score:
+        <b>Accuracy</b> 50% (Vector Metrics: how closely it matches the original), <b>Visual</b> 30% (Claude's blind look
+        for smudges, stray shapes, color bleed, jagged edges and broken borders) and <b>Editability</b> 20% (the largest
+        color area is recolored in the SVG: did all of it change, and nothing else?). 100 = no issues, 80 = minor,
+        50 = major, 0 = unusable; within 2 points is a tie.</p>
+      <p>Every method is listed twice: <b>Removed</b> (background taken out) and <b>Kept</b>, each scored against the
+        matching original. Names stay hidden (Output A, B…) until you reveal them, so the ranking isn't swayed.
+        Vectorizer.AI is the benchmark: scored the same way, shown under the line, never ranked.</p>
+      <p>Click a result for why it fails and to type your own Visual or Editability score.</p>
     </div>
-    <p class="muted small">Accuracy 50 · Visual 30 · Editability 20 · ranked on the combined score</p>
+    <p class="muted small rk-status" id="rank-status"></p>
     <ol class="rank-list" id="rank-list"></ol>
     <button class="btn" id="rank-reveal" type="button" aria-pressed="false">Reveal names</button>
   </aside>
