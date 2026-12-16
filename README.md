@@ -135,6 +135,19 @@ who is who. Vectorizer.AI isn't ranked among the methods: it's the **benchmark**
 (type its Visual and Editability too) so the methods can be read against it. Typed scores belong to the image and clear
 on the next import.
 
+## Developer report
+
+**Report** (top bar) saves what the evaluator found, for the people who build the vectorizers (and for AI training):
+
+- **This image**: one HTML page with each output's scores (Accuracy, Visual, Editability, combined), why it fails in plain
+  words and technically (each metric, what was measured, its gates), Claude's review, the editability test, every metric,
+  and pictures: the output, and where each metric under 5 found its faults (pink, as **Where?**). Its SVG is in it too.
+- **A set of images…**: pick several images; each runs through every engine and Claude's review, one at a time, then one
+  page sums up each method and mode across the set (averages, pass rate, the metrics it fails most and on which images,
+  what's hard to edit, Claude's reasons) followed by each image. New images cost Vectorizer.AI credits; it asks first.
+
+Both pages carry all their numbers as JSON in `<script id="evaluator-data">`, for tools and training sets.
+
 ## AI Assisted
 
 The **AI Assisted** button shows the same Vector Metrics scores plus the doc's AI-assisted review (rev 68), as a separate

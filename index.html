@@ -27,6 +27,14 @@
       <button data-standard="vm" aria-pressed="true" title="Vector Metrics: 14 checks scored 1–5, grouped into 9 weighted criteria">Vector Metrics</button>
     </div>
     <button class="btn small" id="rank-open" aria-expanded="false" aria-controls="rank" title="Rank the outputs on accuracy, visual quality and editability, with engine names hidden">Ranking</button>
+    <details class="menu" id="report-menu">
+      <summary class="btn small" title="Save what the evaluator found, for the people who build the vectorizers">Report</summary>
+      <div class="menu-list">
+        <button type="button" id="report-one">This image</button>
+        <label for="report-files">A set of images…</label>
+        <input id="report-files" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+      </div>
+    </details>
     <button class="btn small" id="details" aria-pressed="false" title="Dock the scoring details under every result to just the score, or show them all">Show all details</button>
     <div class="seg" id="views" role="group" aria-label="Canvas background">
       <button data-view="checker" aria-pressed="true"><i class="ico checker"></i>Checker</button>
@@ -120,5 +128,6 @@
   <script src="vm.js"></script>
   <script src="vectorizer-ai.js"></script>
   <script src="app.js"></script>
+  <script src="report.js"></script>
 </body>
 </html>

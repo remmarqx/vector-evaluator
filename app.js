@@ -284,6 +284,8 @@ async function renderVM(id) {
   renderRank();
   const S = vz && vz.vm ? VM.score(vz.m, vz.vm, state.profile, null, state.intent) : null;
   const bp = S && VM.parity(s, r.vm, { ms: r.ms, segments: r.m.noise.nodes, bytes: size(r) }, S, vz.vm, { ms: vz.cached ? null : vz.ms, segments: vz.m.noise.nodes, bytes: size(vz) });
+  r.vmCrit = s.crit; // (for the developer report)
+  r.vmBench = bp ? { gap: bp.gap, result: bp.result } : null;
   const cls = VERDICT[s.verdict];
   const dots = (n) => "●".repeat(n) + "○".repeat(5 - n);
   const notes = [
