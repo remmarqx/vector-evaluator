@@ -275,7 +275,12 @@ async function renderVM(id) {
   r.vmRows = s.rows;
   r.vmVerdict = s.verdict; // (the AI Assisted page starts from it)
   r.vmTotal = s.total; // (the ranking's accuracy score)
-  r.vmWhy = [...s.hardFails.map(plainFail), ...s.rows.filter((x) => x.crit && x.score != null && x.score < 3).map((x) => `${PLAIN_VM[x.id] || x.name} (${x.id}): ${x.score} out of 5`)]; // (the same words as its ⓘ)
+  // why it fails, for the Ranking: simple (what you'd see) and technical (each metric, its score and what was measured)
+  const low = s.rows.filter((x) => x.crit && x.score != null && x.score < 3);
+  r.vmWhy = {
+    simple: [...new Set([...s.hardFails.map(plainFail), ...low.map((x) => SEE[x.id] || PLAIN_VM[x.id] || x.name)])],
+    tech: [...s.hardFails.map((h) => `Hard fail: ${h}`), ...low.map((x) => `${x.id} ${x.name}: ${x.score} out of 5. Measured: ${x.value}${x.limit ? ` (gates: ${x.limit})` : ""}`)],
+  };
   renderRank();
   const S = vz && vz.vm ? VM.score(vz.m, vz.vm, state.profile, null, state.intent) : null;
   const bp = S && VM.parity(s, r.vm, { ms: r.ms, segments: r.m.noise.nodes, bytes: size(r) }, S, vz.vm, { ms: vz.cached ? null : vz.ms, segments: vz.m.noise.nodes, bytes: size(vz) });
@@ -801,11 +806,12 @@ const RANK_W = { a: 0.5, v: 0.3, e: 0.2 };
 const TIE = 2; // (points: this close or closer is a tie, as in BP-3)
 const ANCHOR = [0, 25, 50, 80, 100]; // (a 1-5 rating on the sheet's 0-100 anchors; halves fall between)
 const anchored = (x) => { const i = Math.min(3, Math.floor(x - 1)); return Math.round(ANCHOR[i] + (ANCHOR[i + 1] - ANCHOR[i]) * (x - 1 - i)); };
-const rank = { open: false, mode: "removed", shown: false, blind: {}, typed: {} };
+const rank = { open: false, mode: "removed", shown: false, blind: {}, typed: {}, why: new Set() }; // (why: rows whose fail notes are open)
 function newBlind() {
   const ids = METHODS.filter((e) => e.run).map((e) => e.id).sort(() => Math.random() - 0.5);
   rank.blind = Object.fromEntries(ids.map((id, n) => [id, String.fromCharCode(65 + n)]));
   rank.typed = {};
+  rank.why.clear();
   rank.shown = false;
   document.querySelectorAll(".engine").forEach((s) => {
     const L = rank.blind[s.dataset.engine];
@@ -826,7 +832,7 @@ function rankRows(bench = false) {
     const id = `${e.id}-${rank.mode}`, r = state.results[id], t = rank.typed[id] || {};
     const claude = ai[id] && !ai[id].error ? anchored(ai[id].rating) : null;
     const row = { id, e, has: !!r, label: rank.blind[e.id] ? `Output ${rank.blind[e.id]}` : e.name, a: r && r.vmTotal != null ? Math.round(r.vmTotal) : null,
-      fail: r?.vmVerdict === "Fail" ? r.vmWhy || [] : null, claude, v: t.v ?? claude, auto: r?.edit ?? null, ed: t.e ?? r?.edit?.score ?? null };
+      fail: r?.vmVerdict === "Fail" ? r.vmWhy || { simple: [], tech: [] } : null, claude, v: t.v ?? claude, auto: r?.edit ?? null, ed: t.e ?? r?.edit?.score ?? null };
     row.c = row.a != null && row.v != null && row.ed != null ? Math.round(RANK_W.a * row.a + RANK_W.v * row.v + RANK_W.e * row.ed) : null;
     return row;
   }).sort((x, y) => (y.c ?? -1) - (x.c ?? -1) || x.label.localeCompare(y.label));
@@ -861,13 +867,20 @@ function renderRank() {
     // the benchmark: scored the same way, never ranked among the methods
     rankRows(true).map((row) => rowHTML(row, "", 'Vectorizer.AI <span class="muted small">benchmark</span>', " rk-bench")).join("");
   if (a) list.querySelector(`input[data-id="${a[0]}"][data-k="${a[1]}"]`)?.focus();
+  const tech = document.body.classList.contains("why-tech-on");
+  list.querySelectorAll(".why-switch button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.tech === "1") === tech)));
   function rowHTML(row, placeText, name, cls) {
     const missing = !row.has ? "an output" : row.a == null ? "accuracy" : row.v == null ? "visual" : row.ed == null ? "editability" : "";
     return `<li class="rk-row${cls}">` +
       `<div class="rk-top"><span class="rk-place mono">${placeText}</span><span class="rk-name">${name}</span>` +
       `<span class="rk-score">${row.c ?? `<span class="muted small">Needs ${missing}</span>`}</span></div>` +
       `<div class="rk-bars">${bar("Accuracy", row.a)}${bar("Visual", row.v, row.claude != null ? "Claude's blind rating, on the sheet's anchors" : "")}${bar("Editability", row.ed, row.auto?.note || "")}</div>` +
-      (row.fail ? `<p class="small fail">Fails Vector Metrics${row.fail.length ? `: ${esc(row.fail.map((x) => x.replace(/\.$/, "")).join("; "))}` : ""}. Check it before accepting it, whatever its rank.</p>` : "") +
+      // why it fails: shut until asked for (one row at a time or all), then Simple | Technical, as the details' ⓘ
+      (row.fail ? `<div class="rk-fail"><button class="rk-why" type="button" data-id="${row.id}" aria-expanded="${rank.why.has(row.id)}">Fails Vector Metrics · Why?</button>` +
+        `<div class="rk-why-box small"${rank.why.has(row.id) ? "" : " hidden"}>${WHY_SWITCH}` +
+        `<ul class="why-simple">${row.fail.simple.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` +
+        `<ul class="why-tech">${row.fail.tech.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` +
+        `<p>Check it before accepting it, whatever its rank.</p></div></div>` : "") +
       (row.has ? `<div class="rk-ins">${field(row, "v", "Visual", row.claude != null ? `Claude ${row.claude}` : "0–100")}${field(row, "e", "Editability", "0–100")}</div>` : "") +
       `</li>`;
   }
@@ -898,6 +911,16 @@ const typedScore = (f) => {
   const n = f.value === "" ? null : Math.max(0, Math.min(100, Math.round(Number(f.value))));
   (rank.typed[f.dataset.id] ||= {})[f.dataset.k] = Number.isFinite(n) ? n : null;
 };
+$("rank-list").addEventListener("click", (e) => {
+  const w = e.target.closest(".rk-why");
+  if (w) {
+    rank.why.has(w.dataset.id) ? rank.why.delete(w.dataset.id) : rank.why.add(w.dataset.id);
+    w.setAttribute("aria-expanded", String(rank.why.has(w.dataset.id)));
+    w.nextElementSibling.hidden = !rank.why.has(w.dataset.id);
+  }
+  const t = e.target.closest(".why-switch button");
+  if (t) setTech(t.dataset.tech === "1"); // (the same choice as the details' ⓘ, everywhere)
+});
 $("rank-list").addEventListener("input", (e) => e.target.dataset.k && typedScore(e.target));
 $("rank-list").addEventListener("change", (e) => {
   if (!e.target.dataset.k) return;

@@ -264,7 +264,14 @@ body.ranking .layout { margin-right: 340px; }
 .rk-ins { display: flex; gap: 10px; margin: 8px 0 0 30px; }
 .rk-in { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
 .rk-in input { width: 74px; padding: 3px 6px; font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
-.rk-row .fail { margin: 6px 0 0 30px; color: var(--error); }
+.rk-fail { margin: 6px 0 0 30px; }
+.rk-why { padding: 0; border: 0; background: none; color: var(--error); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+.rk-why::after { content: " ▸"; }
+.rk-why[aria-expanded="true"]::after { content: " ▾"; }
+.rk-why-box { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--error); border-radius: 0; }
+.rk-why-box ul { margin: 0; padding-left: 16px; }
+.rk-why-box li { margin: 2px 0; }
+.rk-why-box p { margin: 6px 0 0; color: var(--muted); clear: both; }
 #rank-reveal { align-self: flex-start; }
 .rk-how { padding: 8px 10px; margin-bottom: 4px; border-radius: 6px; background: var(--accent-soft); color: var(--fg); line-height: 1.5; }
 #rank-open[aria-expanded="true"], #rank-reveal[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }

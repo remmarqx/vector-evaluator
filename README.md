@@ -117,7 +117,9 @@ sheet: **combined = 0.50 × Accuracy to original + 0.30 × Blind visual quality 
 Background removed and Kept are ranked separately. A combined score shows only once all three are in; scores within
 2 points share a place (`2=`).
 
-- **Accuracy** is the output's Vector Metrics score. An output that fails Vector Metrics is marked, whatever its rank.
+- **Accuracy** is the output's Vector Metrics score. An output that fails Vector Metrics is marked, whatever its rank:
+  **Fails Vector Metrics · Why?** opens its reasons, *Simple* (what you'd see) or *Technical* (each metric, its score, what
+  was measured and the gates), the same choice as the details' ⓘ.
 - **Visual** is Claude's blind rating, put on the sheet's anchors (5 = 100, 4 = 80, 3 = 50, 2 = 25, 1 = 0; halves in
   between). Claude's review starts by itself once every engine has finished with the image (see AI Assisted).
 - **Editability** is the sheet's edit task, scripted (`edit.js`): the original's largest single-color area (its background
