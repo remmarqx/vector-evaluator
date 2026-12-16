@@ -330,7 +330,7 @@
       $("head").innerHTML = `<tr><th>Date</th><th>Time</th><th>Images</th><th>Best method across the set</th><th></th></tr>`;
       $("rows").innerHTML = rows.map(({ r }) => `<tr class="${r.archived ? "archived" : ""}" data-id="${esc(r.id)}">` +
         `<td class="n" style="text-align:left">${date(r.made)}</td><td class="n" style="text-align:left">${time(r.made)}</td>` +
-        `<td class="names"><b>${r.images.length}</b>${r.archived ? " · archived" : ""}: ${r.images.map((i) => `<a href="${url(r, i.name)}" target="_blank" rel="noopener" title="${esc(i.top || "")}">${esc(i.name)}</a>`).join("")}</td>` +
+        `<td class="names"><b>${r.images.length}</b>${r.archived ? " · archived" : ""}: ${r.images.map((i) => `<a href="${i.part ? `/api/reports/${i.part}` : url(r, i.name)}" target="_blank" rel="noopener" title="${esc(i.part ? `Its full report · ${i.top || ""}` : i.top || "")}">${esc(i.name)}</a>`).join("")}</td>` +
         `<td>${esc(r.best || "–")}</td>${actions(r)}</tr>`).join("");
     }
     if (!rows.length) $("rows").innerHTML = `<tr><td colspan="6" class="muted">${mine.length ? "Nothing matches." : kind === "set"

@@ -176,9 +176,8 @@ boxes for your own scores.
   when you point at the Editability bar. An output with no shape in that color scores 0.
 - A 0-100 typed in a result's details replaces either (marked "yours"). The panel says when Claude's review is running.
 
-While the panel is open, engine names are hidden: the outputs show as Output A, B, C (shuffled for each image) and
-the clues that give an engine away (its notes, timings, the benchmark comparison) are hidden too. **Reveal names** shows
-who is who. Vectorizer.AI isn't ranked among the methods: it's the **benchmark**, both modes under the line at the
+Each result shows its engine's name. (Claude's own review stays blind: it sees the outputs unlabeled and shuffled.)
+Vectorizer.AI isn't ranked among the methods: it's the **benchmark**, both modes under the line at the
 bottom, scored the same way (type its Visual and Editability too) so the methods can be read against it. Typed scores belong to the image and clear
 on the next import.
 
@@ -197,7 +196,10 @@ on the next import.
   progress. **Stop after this image** ends it early with what's done. Then one page sums up each method and mode across
   the set (averages, pass rate, mean place and times ranked 1st, the metrics it fails most and on which images, what's
   hard to edit, Claude's reasons), followed by each image with its original, Ranking, Claude's findings (with the marked
-  picture of each output Claude found faults on) and the AI Assisted verdict.
+  picture of each output Claude found faults on) and the AI Assisted verdict. Each image's name (↗) opens its **own full
+  report**, the same page as a single import's (every picture, fault spot and SVG): it's recorded with the set, listed
+  only through it (not as an import, not counted twice in Methods), and archived or deleted with it. Sets recorded
+  before this have no such page. On the Reports page, a set's image names open them too.
 
 Either way the report opens in a report page over the app, nothing downloaded: **Open in a new tab**, **Export page
 (HTML)**, **Export data (JSON)** or **Close** (Esc). The page also carries its numbers as JSON in
@@ -306,7 +308,7 @@ follows with no change here. Picking a method runs it on the current image; both
   on another day. The header shows what Vexel says it ran (tracer / preset / upscaler).
 - A result whose method ID doesn't match the one picked is refused, never scored. HTTP 422 is shown as *Input rejected
   by this method* (for example Opacity layers on art with no transparency) and isn't scored or ranked.
-- It counts in the Ranking like any engine, and its menu is hidden while names are hidden.
+- It counts in the Ranking like any engine.
 - Vexel's VTracer methods **stack** their shapes (a later shape drawn over an earlier one), so the app keeps every SVG's
   shapes in their own order. A stacked SVG can hide a second full-page shape under its background; dropping the
   background would uncover it, so such an output has no *Background removed* result (its panel says so). For every SVG,

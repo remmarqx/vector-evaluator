@@ -10,8 +10,8 @@ const Report = (() => {
   const num = (x) => (x == null ? "–" : Math.round(x));
   const imgOf = (url) => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error("a picture didn't draw")); im.src = url; });
 
-  /** the current image's report data; visuals: true = with pictures (the output, its fault spots, Claude's marks) and its
-   *  SVG; "claude" = the original and Claude's marked pictures only (a set: kept small) */
+  /** the current image's report data; visuals: with pictures (the original, the output, its fault spots, Claude's marks)
+   *  and its SVG */
   async function collect(visuals) {
     const size = fit(MAX);
     const original = visuals ? (await paint(drawOriginal, size)).toDataURL() : null;
@@ -56,18 +56,16 @@ const Report = (() => {
         const t = await textCheck(id);
         o.aiAssisted = { ...withAI(r.vmVerdict, a, t), textCheck: t.error ? { error: t.error } : { original: t.orig, output: t.out, differs: t.differs } };
       }
-      if (r?.m && (visuals === true || (visuals === "claude" && a?.findings?.length))) {
+      if (visuals && r?.m) {
         const base = await paint(drawSvg(r.m.raw.svgAt(...size)), size);
-        if (visuals === true) {
-          o.picture = base.toDataURL();
-          o.svg = r.svg;
-          // where each metric under 5 found its faults, over the output
-          o.spots = [];
-          for (const row of r.vmRows.filter((x) => x.score != null && x.score < 5 && hasSpots(r.vm.spots.by[x.id]))) {
-            const spot = await imgOf(spotImage(r.vm.spots.by[row.id], r.vm.spots.w, r.vm.spots.h).url);
-            const c = await paint((g, w, h) => { g.drawImage(base, 0, 0); g.globalAlpha = 0.85; g.drawImage(spot, 0, 0, w, h); }, size);
-            o.spots.push({ metric: row.id, name: row.name, score: row.score, picture: c.toDataURL() });
-          }
+        o.picture = base.toDataURL();
+        o.svg = r.svg;
+        // where each metric under 5 found its faults, over the output
+        o.spots = [];
+        for (const row of r.vmRows.filter((x) => x.score != null && x.score < 5 && hasSpots(r.vm.spots.by[x.id]))) {
+          const spot = await imgOf(spotImage(r.vm.spots.by[row.id], r.vm.spots.w, r.vm.spots.h).url);
+          const c = await paint((g, w, h) => { g.drawImage(base, 0, 0); g.globalAlpha = 0.85; g.drawImage(spot, 0, 0, w, h); }, size);
+          o.spots.push({ metric: row.id, name: row.name, score: row.score, picture: c.toDataURL() });
         }
         if (a?.findings?.length) { // (Claude's own marks, over the output on white: a JPEG, a tenth of a PNG's size)
           const marks = await imgOf(claudeImage(a.findings, ...size));
@@ -114,7 +112,9 @@ ul{margin:4px 0;padding-left:20px}`;
   }
 
   function imageHTML(d) {
-    return `<h1 id="img-${safe(d.image)}">${esc(d.image)}</h1><p class="muted">${d.size.join(" × ")} px · ${esc(d.profile)} weights · intent ${esc(d.intent)} · ${esc(d.made)}</p>` +
+    // (in a set: the image's name opens its own full report, the same page as a single import's)
+    const name = d.part ? `<a href="/api/reports/${d.part}" target="_blank" rel="noopener" title="Open this image's full report">${esc(d.image)} ↗</a>` : esc(d.image);
+    return `<h1 id="img-${safe(d.image)}">${name}</h1><p class="muted">${d.size.join(" × ")} px · ${esc(d.profile)} weights · intent ${esc(d.intent)} · ${esc(d.made)}</p>` +
       (d.original ? `<div class="pics"><figure><img src="${d.original}" alt=""><figcaption>The original</figcaption></figure></div>` : "") +
       rankingHTML(d) + d.outputs.map(outputHTML).join("");
   }
@@ -181,15 +181,17 @@ ul{margin:4px 0;padding-left:20px}`;
   const top = (d) => { const o = best(d); return o ? `${o.engine}${o.method ? ` (method ${o.method.split(" (ran")[0]})` : ""} · ${o.mode} · ${Math.round(o.ranking.combined)}` : ""; };
   /** the report's best, for the Reports page: an import's best output; a set's method with the best mean combined score */
   const bestOf = (reports, kind) => {
-    if (kind === "import") return top(reports[0]);
+    if (kind !== "set") return top(reports[0]);
     const g = summary(reports).find((x) => !x.benchmark && x.means.combined !== "–" && !/Vectorizer\.AI/.test(x.key));
     return g ? `${g.key} · mean ${g.means.combined} · 1st on ${g.firsts} of ${reports.length}` : "";
   };
-  /** a report, recorded in the reports database (serve.py) and listed on the Reports page; kind: import or set */
+  /** a report, recorded in the reports database (serve.py) and listed on the Reports page; kind: import, set, or image
+   *  (one image of a set, its full report: reached through its set) -> what was recorded ({ id, … }) */
   async function save(html, reports, kind) {
     const res = await fetch("/api/reports", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ html, kind, best: bestOf(reports, kind), images: reports.map((d) => ({ name: d.image, top: top(d), score: best(d)?.ranking.combined ?? null })) }) });
+      body: JSON.stringify({ html, kind, best: bestOf(reports, kind), images: reports.map((d) => ({ name: d.image, top: top(d), score: best(d)?.ranking.combined ?? null, ...(d.part ? { part: d.part } : {}) })) }) });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+    return res.json();
   }
   const recordedGen = { gen: -1 }; // (the import already recorded: "This image" doesn't record it twice)
   async function saveShown(html, reports, kind) {
@@ -294,7 +296,10 @@ ul{margin:4px 0;padding-left:20px}`;
         try {
           if ((await load(f)) === null) throw new Error($("file-text").textContent); // (the file was refused: why)
           for (let t = 0; t < 900 && aiIds().length && (!state.ai || state.ai.status === "running" || state.aiAgain); t++) await sleep(1000); // (its review)
-          reports.push(await collect("claude"));
+          // its full report (as a single import's), recorded now; the set page keeps the original and Claude's marks only
+          const full = await collect(true);
+          const part = await save(page(`Evaluator report: ${full.image}`, imageHTML(full), full), [full], "image").catch(() => null);
+          reports.push({ ...full, part: part?.id, outputs: full.outputs.map(({ picture, svg, spots, ...o }) => o) });
           const fails = reports.at(-1).outputs.filter((o) => o.error).length;
           mark(current, fails ? `Done (${fails} output${fails === 1 ? "" : "s"} with no result)` : "Done", "done");
         } catch (e) {

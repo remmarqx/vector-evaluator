@@ -822,7 +822,7 @@ async function load(input) {
     src: { img, w: img.naturalWidth, h: img.naturalHeight },
     bg: null,
   });
-  newBlind();
+  newRank();
   const kb = `${(input.size / 1024).toFixed(1)} KB`; // (the file as imported: an SVG's own size, not its PNG's)
   const dim = `${img.naturalWidth} × ${img.naturalHeight} px`;
   $("file-chip").classList.add("loaded");
@@ -959,24 +959,11 @@ const RANK_W = { a: 0.5, v: 0.3, e: 0.2 };
 const TIE = 2; // (points: this close or closer is a tie, as in BP-3)
 const ANCHOR = [0, 25, 50, 80, 100]; // (a 1-5 rating on the sheet's 0-100 anchors; halves fall between)
 const anchored = (x) => { const i = Math.min(3, Math.floor(x - 1)); return Math.round(ANCHOR[i] + (ANCHOR[i + 1] - ANCHOR[i]) * (x - 1 - i)); };
-const rank = { open: false, mode: "removed", shown: false, blind: {}, typed: {}, why: new Set(), how: false }; // (why: rows whose fail notes are open; how: the explanation is open)
-function newBlind() {
-  const ids = METHODS.filter((e) => e.run).map((e) => e.id).sort(() => Math.random() - 0.5);
-  rank.blind = Object.fromEntries(ids.map((id, n) => [id, String.fromCharCode(65 + n)]));
+const rank = { open: false, mode: "removed", typed: {}, why: new Set() }; // (why: results whose details are open)
+/** a new image: its typed scores and open details start over */
+function newRank() {
   rank.typed = {};
   rank.why.clear();
-  rank.shown = false;
-  document.querySelectorAll(".engine").forEach((s) => {
-    const L = rank.blind[s.dataset.engine];
-    s.querySelector(".engine-head").dataset.blind = L ? `Output ${L}` : "";
-    s.style.setProperty("--blind-order", L ? L.charCodeAt(0) : 99); // (only while names are hidden: see .blind in style.css)
-  });
-  syncBlind();
-}
-function syncBlind() {
-  document.body.classList.toggle("blind", rank.open && !rank.shown);
-  $("rank-reveal").setAttribute("aria-pressed", String(rank.shown));
-  $("rank-reveal").textContent = rank.shown ? "Hide names" : "Reveal names";
 }
 /** one output's scores for the ranking: the methods' rows, or the benchmark's line (bench) */
 function rankRows(bench = false, mode = rank.mode) {
@@ -984,7 +971,7 @@ function rankRows(bench = false, mode = rank.mode) {
   return (bench ? ENGINES.filter((e) => e.id === BENCH) : METHODS.filter((e) => e.run)).map((e) => {
     const id = `${e.id}-${mode}`, r = state.results[id], t = rank.typed[id] || {};
     const claude = ai[id] && !ai[id].error ? anchored(ai[id].rating) : null;
-    const row = { id, e, mode, has: !!r, label: rank.blind[e.id] ? `Output ${rank.blind[e.id]}` : e.name, a: r && r.vmTotal != null ? Math.round(r.vmTotal) : null,
+    const row = { id, e, mode, has: !!r, label: e.name, a: r && r.vmTotal != null ? Math.round(r.vmTotal) : null,
       fail: r?.vmVerdict === "Fail" ? r.vmWhy || { simple: [], tech: [] } : null, claude, v: t.v ?? claude, auto: r?.edit ?? null, ed: t.e ?? r?.edit?.score ?? null };
     row.c = row.a != null && row.v != null && row.ed != null ? Math.round(RANK_W.a * row.a + RANK_W.v * row.v + RANK_W.e * row.ed) : null;
     return row;
@@ -1015,7 +1002,7 @@ function renderRank() {
   const tech = document.body.classList.contains("why-tech-on");
   list.querySelectorAll(".why-switch button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.tech === "1") === tech)));
   function rowHTML(row, place, tie, bench = false) {
-    const open = rank.why.has(row.id), name = bench ? "Vectorizer.AI" : rank.shown ? esc(row.e.name) : row.label;
+    const open = rank.why.has(row.id), name = esc(row.e.name);
     const missing = !row.has ? "no result" : row.a == null ? "needs accuracy" : row.v == null ? "needs visual" : row.ed == null ? "needs editability" : "";
     const field = (k, label, ph) => `<label class="rk-in"><span>${label}</span><input type="number" min="0" max="100" step="1" inputmode="numeric" data-id="${row.id}" data-k="${k}"` +
       ` value="${rank.typed[row.id]?.[k] ?? ""}" placeholder="${ph}" aria-label="Your ${label} score for ${name}, ${MODE_TAG[row.mode]}, 0 to 100"></label>`;
@@ -1045,15 +1032,12 @@ function openRank(on) {
   $("rank").hidden = !on;
   $("rank-open").setAttribute("aria-expanded", String(on));
   document.body.classList.toggle("ranking", on);
-  syncBlind();
   renderRank();
   if (on) $("rank-close").focus();
 }
-newBlind();
 $("rank-open").addEventListener("click", () => openRank(!rank.open));
 $("rank-close").addEventListener("click", () => { openRank(false); $("rank-open").focus(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rank.open) { openRank(false); $("rank-open").focus(); } });
-$("rank-reveal").addEventListener("click", () => { rank.shown = !rank.shown; syncBlind(); renderRank(); });
 // the ⓘ: how the ranking works, shut by a second click, Escape or a click elsewhere
 const about = (on) => { $("rank-about").hidden = !on; $("rank-info").setAttribute("aria-expanded", String(on)); };
 $("rank-info").addEventListener("click", () => about($("rank-about").hidden));

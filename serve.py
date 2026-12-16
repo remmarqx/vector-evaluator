@@ -410,7 +410,7 @@ def ocr(png):
 
 REPORTS_DB = os.path.join(ROOT, ".data", "reports.db")  # (a dot folder: never served as a file)
 REPORT_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
-REPORT_KINDS = ("import", "set")
+REPORT_KINDS = ("import", "set", "image")  # (image: one image of a set, its full report; listed only through its set)
 
 
 def reports_db():
@@ -421,6 +421,8 @@ def reports_db():
         images TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, html TEXT NOT NULL)""")
     if "best" not in [c[1] for c in db.execute("PRAGMA table_info(reports)")]:  # (databases made before it)
         db.execute("ALTER TABLE reports ADD COLUMN best TEXT NOT NULL DEFAULT ''")
+    if "parent" not in [c[1] for c in db.execute("PRAGMA table_info(reports)")]:  # (a set image's set; archived and deleted with it)
+        db.execute("ALTER TABLE reports ADD COLUMN parent TEXT NOT NULL DEFAULT ''")
     return db
 
 
@@ -433,24 +435,28 @@ def save_report(raw):
               and 0 < len(images) <= 1000
               and isinstance(d.get("best", ""), str)
               and all(isinstance(i, dict) and isinstance(i.get("name"), str) and isinstance(i.get("top", ""), str)
-                      and (i.get("score") is None or isinstance(i["score"], (int, float))) for i in images))
+                      and (i.get("score") is None or isinstance(i["score"], (int, float)))
+                      and (i.get("part") is None or (isinstance(i["part"], str) and REPORT_ID.fullmatch(i["part"]))) for i in images))
     except (ValueError, KeyError, TypeError):
         ok = False
     if not ok:
-        return 400, err("Send JSON: {html, kind: import or set, best, images: [{name, top, score}]}."), "application/json"
+        return 400, err("Send JSON: {html, kind: import, set or image, best, images: [{name, top, score, part}]}."), "application/json"
     now = time.gmtime()
     meta = {"id": time.strftime("%Y%m%d-%H%M%S-", now) + uuid.uuid4().hex[:6], "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", now),
             "kind": kind, "best": d.get("best", "")[:300], "archived": False,
-            "images": [{"name": i["name"][:200], "top": i.get("top", "")[:200], "score": i.get("score")} for i in images]}
+            "images": [{"name": i["name"][:200], "top": i.get("top", "")[:200], "score": i.get("score"),
+                        **({"part": i["part"]} if kind == "set" and i.get("part") else {})} for i in images]}
     with closing(reports_db()) as db, db:
         db.execute("INSERT INTO reports (id, made, kind, images, best, html) VALUES (?, ?, ?, ?, ?, ?)",
                    (meta["id"], meta["made"], kind, json.dumps(meta["images"]), meta["best"], html))
+        parts = [i["part"] for i in meta["images"] if i.get("part")]  # (a set's images' own reports now belong to it)
+        db.executemany("UPDATE reports SET parent = ? WHERE id = ? AND kind = 'image'", [(meta["id"], x) for x in parts])
     return 200, json.dumps(meta).encode(), "application/json"
 
 
 def list_reports():
     with closing(reports_db()) as db:
-        rows = db.execute("SELECT id, made, kind, images, archived, best FROM reports ORDER BY made DESC, id DESC").fetchall()
+        rows = db.execute("SELECT id, made, kind, images, archived, best FROM reports WHERE kind != 'image' ORDER BY made DESC, id DESC").fetchall()
     out = [{"id": i, "made": m, "kind": k, "images": json.loads(im), "archived": bool(a), "best": b} for i, m, k, im, a, b in rows]
     return 200, json.dumps(out).encode(), "application/json"
 
@@ -463,7 +469,7 @@ def report_outcomes():
     """every output of every report that isn't archived, for the Reports page's Methods view (newest report first):
     [{report, kind, made, image, engine, method, mode, accuracy, combined, verdict, error}]"""
     with closing(reports_db()) as db:
-        ids = db.execute("SELECT id, kind, made FROM reports WHERE archived = 0 ORDER BY made DESC, id DESC").fetchall()
+        ids = db.execute("SELECT id, kind, made FROM reports WHERE archived = 0 AND kind != 'image' ORDER BY made DESC, id DESC").fetchall()
         for rid, kind, made in ids:
             if rid in OUTCOMES:
                 continue
@@ -495,6 +501,7 @@ def change_report(rid, raw):
     with closing(reports_db()) as db, db:
         if raw is None:
             n = db.execute("DELETE FROM reports WHERE id = ?", (rid,)).rowcount
+            db.execute("DELETE FROM reports WHERE parent = ?", (rid,))  # (a set's images' own reports go with it)
             OUTCOMES.pop(rid, None)
         else:
             try:
@@ -503,7 +510,7 @@ def change_report(rid, raw):
                 archived = None
             if not isinstance(archived, bool):
                 return 400, err('Send JSON: {"archived": true or false}.'), "application/json"
-            n = db.execute("UPDATE reports SET archived = ? WHERE id = ?", (int(archived), rid)).rowcount
+            n = db.execute("UPDATE reports SET archived = ? WHERE id = ? OR parent = ?", (int(archived), rid, rid)).rowcount
     return (200, b"{}", "application/json") if n else (404, err("No such report."), "application/json")
 
 

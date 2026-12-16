@@ -300,19 +300,13 @@ body.ranking .layout { margin-right: 340px; }
 .rk-why-box ul { margin: 0; padding-left: 16px; }
 .rk-why-box li { margin: 2px 0; }
 .rk-why-box p { margin: 6px 0 0; color: var(--muted); clear: both; }
-#rank-reveal { align-self: flex-start; }
 .rank-head .grow { flex: 1; }
 .rank-head .rk-info { margin-left: 6px; }
 .rk-about { margin: 8px 0 4px; padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); line-height: 1.5; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08); }
 .rk-about p { margin: 0 0 6px; }
 .rk-about p:last-child { margin: 0; }
 .rk-status:empty { display: none; }
-#rank-open[aria-expanded="true"], #rank-reveal[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-/* blind: engine names and the clues that give them away are hidden until Reveal */
-body.blind .engine-head h2, body.blind .engine-head .sub, body.blind .engine-head .pill, body.blind .panel header .sub,
-body.blind .engine[data-standby], body.blind .vx-pick, body.blind .bench-t, body.blind .bench, body.blind .vs-bench, body.blind .ai-who, body.blind .stats, body.blind #filter { display: none; }
-body.blind .engine { order: var(--blind-order); } /* letter order, so the usual engine order can't give one away */
-body.blind .engine-head::before { content: attr(data-blind); font-weight: 600; font-size: 14px; }
+#rank-open[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 @media (max-width: 900px) {
   .rank { width: 100%; }
   body.ranking .layout { margin-right: 0; }
