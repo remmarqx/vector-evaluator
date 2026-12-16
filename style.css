@@ -255,10 +255,14 @@ body.ranking .layout { margin-right: 340px; }
 #rank-open[aria-expanded="true"], #rank-reveal[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 /* blind: engine names and the clues that give them away are hidden until Reveal */
 body.blind .engine-head h2, body.blind .engine-head .sub, body.blind .engine-head .pill, body.blind .panel header .sub,
-body.blind .engine[data-standby], body.blind .bench-t, body.blind .bench, body.blind .vs-bench, body.blind .ai-who, body.blind .stats, body.blind #filter { display: none; }
+body.blind .engine[data-standby], body.blind .vx-pick, body.blind .bench-t, body.blind .bench, body.blind .vs-bench, body.blind .ai-who, body.blind .stats, body.blind #filter { display: none; }
 body.blind .engine { order: var(--blind-order); } /* letter order, so the usual engine order can't give one away */
 body.blind .engine-head::before { content: attr(data-blind); font-weight: 600; font-size: 14px; }
 @media (max-width: 900px) {
   .rank { width: 100%; }
   body.ranking .layout { margin-right: 0; }
 }
+
+/* Vexel API: the method picker in its header */
+.vx-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.vx-pick select { font: inherit; font-size: 12px; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; max-width: 260px; }

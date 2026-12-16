@@ -39,9 +39,12 @@ const Apex = {
 
 const ENGINES = [
   // ownFrame: drawn in its own SVG's viewBox. again: false, a second run costs an API credit, so VM-15 doesn't re-run it
-  { id: "vectorizer-ai", name: "Vectorizer.AI", sub: "the benchmark · API, as Vexel calls it · max 8 colors · 1 credit per new image", run: VectorizerAI, ownFrame: true, again: false,
+  { id: "vectorizer-ai", name: "Vectorizer.AI", sub: "the benchmark · API, as production calls it · unlimited colors, gap filler on · 1 credit per new image", run: VectorizerAI, ownFrame: true, again: false,
     subs: { removed: "largest shape touching all four borders removed", preserved: "as the API returns it" } },
   { id: "apex", name: "Apex DTP", sub: "Builder flow · colors: auto", run: Apex },
+  // its methods come from Vexel (GET /api/vexel-api/methods): Vexel's top methods change, so none are named here
+  { id: "vexel-api", name: "Vexel API", sub: "one of Vexel's current top methods, picked here · fresh each time · seconds an image", run: VexelApi, ownFrame: true, again: false,
+    subs: { removed: "largest shape touching all four borders removed", preserved: "as Vexel returns it" } },
   { id: "vexel-v4r1", name: "Vexel v4-r1", sub: "Vexel's tracer on the v4-r1 model's enlargement · local Vexel server · minutes per new image on a CPU", run: VexelV4, ownFrame: true, again: false,
     subs: { removed: "largest shape touching all four borders removed", preserved: "as Vexel returns it" } },
   { id: "vexel-v5", name: "Vexel v5", sub: "vectorizer not connected" },
@@ -54,12 +57,13 @@ const MODES = [
 const ICON_WIPE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v14M5 4 2 8l3 4M11 4l3 4-3 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_DL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2 12v2h12v-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-const state = { gen: 0, name: "", img: null, url: null, results: {}, src: null, bg: null, profile: "logo", intent: "smooth", standard: "vm" };
+const state = { gen: 0, name: "", file: null, vexelMethod: null, img: null, url: null, results: {}, src: null, bg: null, profile: "logo", intent: "smooth", standard: "vm" };
 
 // ---------------------------------------------------------------- the page
 $("engines").innerHTML = ENGINES.map(
   (e) => `<section class="engine" data-engine="${e.id}"${e.run ? "" : " data-standby"}>
-    <div class="engine-head"><h2>${e.name}</h2><span class="sub">${e.sub}</span><span class="grow"></span>
+    <div class="engine-head"><h2>${e.name}</h2><span class="sub">${e.sub}</span>${
+      e.id === "vexel-api" ? '<label class="vx-pick">Method <select id="vexel-method" disabled><option>Loading…</option></select></label>' : ""}<span class="grow"></span>
       <span class="pill${e.run ? " active" : ""}">${e.run ? "Active" : "Standby"}</span></div>
     <div class="panels">${MODES.map(
       (m) => `<figure class="panel" id="${e.id}-${m.id}">
@@ -597,6 +601,54 @@ $("engines").addEventListener("click", (e) => {
   syncDetails();
 });
 
+/** a result panel back to empty, saying what it's waiting for */
+function resetPanel(p, waiting) {
+  p.querySelector(".art").innerHTML = `<p class="muted">${waiting}</p>`;
+  p.querySelector(".colors").textContent = "";
+  p.querySelector(".stats").textContent = "— ms · — KB";
+  p.querySelector(".stage").classList.remove("has-art");
+  p.querySelectorAll(".tool").forEach((b) => (b.disabled = true));
+  p.querySelector(".eval").hidden = true;
+  p.querySelector(".diff").removeAttribute("src");
+  p.querySelector(".diff-key").textContent = "";
+  clearSpot(p);
+}
+
+// ---------------------------------------------------------------- Vexel API: one picked method, both modes from one call
+async function runVexelApi(gen) {
+  const e = ENGINES.find((x) => x.id === "vexel-api"), sub = document.querySelector('[data-engine="vexel-api"] .engine-head .sub');
+  sub.textContent = e.sub;
+  for (const m of MODES) {
+    delete state.results[`${e.id}-${m.id}`]; // (an earlier method's result must not stay ranked)
+    resetPanel($(`${e.id}-${m.id}`), "Vectorizing…");
+  }
+  for (const m of MODES) {
+    if (gen !== state.gen) return;
+    if (await show(e, m, null)) await evaluate(`${e.id}-${m.id}`, m.id);
+  }
+  if (gen === state.gen && VexelApi.ran()) sub.textContent = `ran ${VexelApi.ran()} · fresh each time`; // (what Vexel says it ran)
+  renderRank();
+}
+fetch("/api/vexel-api/methods")
+  .then((r) => r.json().then((d) => (r.ok ? d : Promise.reject(new Error(d.error || `HTTP ${r.status}`)))))
+  .then(({ methods }) => {
+    const sel = $("vexel-method");
+    sel.innerHTML = methods.map((m) => `<option value="${m.id}" title="${esc(m.description)}">${m.id} · ${esc(m.name)}</option>`).join("");
+    state.vexelMethod = String(methods[0].id);
+    sel.disabled = false;
+  })
+  .catch((err) => {
+    $("vexel-method").innerHTML = "<option>Not running</option>";
+    $("vexel-method").title = err.message;
+    document.querySelectorAll('[id^="vexel-api-"] .art').forEach((a) => (a.innerHTML = `<p class="muted">${esc(err.message)}</p>`));
+  });
+$("vexel-method").addEventListener("change", (ev) => {
+  state.vexelMethod = ev.target.value;
+  if (!state.file) return;
+  VexelApi.start(state.file); // (the new method's call goes out now)
+  runVexelApi(state.gen);
+});
+
 async function load(file) {
   if (!/^image\/(png|jpe?g|webp|gif)$/.test(file.type)) {
     $("file-text").textContent = "Use a PNG, JPG, WebP or GIF.";
@@ -620,6 +672,7 @@ async function load(file) {
   if (state.url) URL.revokeObjectURL(state.url);
   Object.assign(state, {
     name: file.name.replace(/\.[^.]+$/, ""),
+    file,
     img,
     url,
     results: {},
@@ -639,19 +692,7 @@ async function load(file) {
   $("swatches").innerHTML = '<span class="muted small">Tracing…</span>';
 
   const running = ENGINES.filter((e) => e.run);
-  for (const e of running)
-  for (const m of MODES) {
-    const p = $(`${e.id}-${m.id}`);
-    p.querySelector(".art").innerHTML = `<p class="muted">${e.ownFrame ? "Waiting for Apex to finish…" : "Tracing…"}</p>`;
-    p.querySelector(".colors").textContent = "";
-    p.querySelector(".stats").textContent = "— ms · — KB";
-    p.querySelector(".stage").classList.remove("has-art");
-    p.querySelectorAll(".tool").forEach((b) => (b.disabled = true));
-    p.querySelector(".eval").hidden = true;
-    p.querySelector(".diff").removeAttribute("src");
-    p.querySelector(".diff-key").textContent = "";
-    clearSpot(p);
-  }
+  for (const e of running) for (const m of MODES) resetPanel($(`${e.id}-${m.id}`), e.ownFrame ? "Waiting for Apex to finish…" : "Tracing…");
   document.querySelectorAll(".peek").forEach((p) => (p.src = url));
   const frame = DTP.Vectorize.workSize(img.naturalWidth, img.naturalHeight); // the tracer's own pixels
   // (tracing holds the page a few seconds: let "Tracing…" paint first)
@@ -670,6 +711,7 @@ async function load(file) {
     $(`vectorizer-ai-${m.id}`).querySelector(".art").innerHTML = '<p class="muted">Vectorizing…</p>';
     if (await show(ENGINES[0], m, null)) await evaluate(`vectorizer-ai-${m.id}`, m.id);
   }
+  await runVexelApi(gen); // (seconds: before v4-r1, which takes minutes)
   if (gen !== state.gen) return;
   Object.keys(state.results).forEach(renderEval); // (VM-14 compares with Vectorizer.AI's output)
   // the source's colors: what Apex finds with nothing left out

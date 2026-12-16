@@ -1,5 +1,5 @@
-// Vectorizer.AI, called as Vexel calls it (vexel: src/modules/upload/vectorizer-ai.service.ts): the image goes to the
-// local server (serve.py), which adds the API key and Vexel's settings (max 8 colors, gap filler off, SVG, nothing kept
+// Vectorizer.AI, called as production calls it (Nico's production payload, Dec 16): the image goes to the
+// local server (serve.py), which adds the API key and production's settings (unlimited colors, gap filler on, SVG, nothing kept
 // on their side). One call (one API credit) serves both modes: the API has no background option, so "Background
 // removed" drops the largest shape touching all four borders, the rule Vector Metrics sets for its benchmark.
 // Vexel v4-r1 comes the same way: serve.py relays the image to a running Vexel (tracer vexel, upscale v4-r1), and its
@@ -143,9 +143,10 @@ const SvgEngine = (() => {
   const css = document.createElement("canvas").getContext("2d");
   const hexOf = (c) => ((css.fillStyle = "#000"), (css.fillStyle = c), css.fillStyle); // (any CSS color -> #rrggbb)
 
+  // url: serve.py's address for this engine, or a function giving it when the call goes out (Vexel API: the picked method).
   // queue: serve.py's place-in-line address for this engine (Vexel's), or none
   return (who, url, queue = null) => {
-  let file = null, pending = null, ctrl = null, job = null;
+  let file = null, pending = null, ctrl = null, job = null, ran = null;
   /** the API's SVG for this image (asked once, whichever mode asks first) */
   function svg() {
     if (!pending) {
@@ -153,11 +154,14 @@ const SvgEngine = (() => {
       // (an id, so the page can ask for its place in line; the controller cancels it when a new image comes)
       ctrl = new AbortController();
       job = queue ? Math.random().toString(36).slice(2) + Date.now().toString(36) : null;
-      const to = job ? `${url}${url.includes("?") ? "&" : "?"}job=${job}` : url;
+      const base = typeof url === "function" ? url() : url;
+      const to = job ? `${base}${base.includes("?") ? "&" : "?"}job=${job}` : base;
+      ran = null;
       pending = fetch(to, { method: "POST", headers: { "Content-Type": file.type }, body: file, signal: ctrl.signal })
         .then(async (res) => {
           // (X-Elapsed-Ms: the engine's own time, even from the cache, so it counts as timed; else the round trip)
           const took = Number(res.headers.get("X-Elapsed-Ms"));
+          if (res.ok) ran = res.headers.get("X-Vexel-Label"); // (what the engine says it ran, if it says)
           if (res.ok) return { text: await res.text(), ms: took || Math.round(performance.now() - t0), cached: !took && res.headers.get("X-Cache") === "hit", hit: res.headers.get("X-Cache") === "hit" };
           if (res.status === 404 || res.status === 501) throw new Error(`Start the app with start.command (Windows: start.bat) to reach ${who}.`);
           throw new Error((await res.json().catch(() => null))?.error || `${who}: HTTP ${res.status}`);
@@ -213,6 +217,8 @@ const SvgEngine = (() => {
     },
     removed: () => result(true),
     preserved: () => result(false),
+    /** what the engine said it ran for this image (Vexel API: tracer / preset / upscaler), or null */
+    ran: () => ran,
     /** this image's place in serve.py's queue: { ahead, running: seconds or null }, or null (done, cached, not queued) */
     async place() {
       if (!queue || !job) return null;
@@ -224,3 +230,5 @@ const SvgEngine = (() => {
 })();
 const VectorizerAI = SvgEngine("Vectorizer.AI", "/api/vectorizer-ai");
 const VexelV4 = SvgEngine("Vexel v4-r1", "/api/vexel?upscale=v4-r1", "/api/vexel/queue");
+// Vexel's evaluator API: the method picked on the page (state.vexelMethod, app.js), asked when the call goes out
+const VexelApi = SvgEngine("Vexel API", () => `/api/vexel-api?method=${encodeURIComponent(state.vexelMethod ?? "")}`);

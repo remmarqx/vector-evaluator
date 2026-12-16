@@ -5,6 +5,10 @@ POST /api/vexel?upscale=v4-r1 relays to a running Vexel server (VEXEL_URL, defau
 same way: v4-r1 takes minutes an image on a CPU. (Delete .cache/ after changing Vexel to trace again.) If Vexel isn't
 running, this server starts it from the vexel folder next to this one (VEXEL_DIR) as already built (npm run start:prod:
 nothing in that folder is written), and stops it on exit; its output goes to .cache/vexel.log.
+POST /api/vexel-api?method=N relays to Vexel's evaluator API (VEXEL_API_URL, default http://127.0.0.1:3001; started the
+same way with npm run start:api once Vexel is built with it), one method per request, always fresh (cache=false) and
+not cached here: a method ID can mean a different method another day. GET /api/vexel-api/methods lists the IDs Vexel
+accepts right now, with the names from its own docs/vexel-api.md, so nothing here hardcodes the 13.
 
     python3 serve.py [port]      (Windows: python serve.py [port])
 """
@@ -30,10 +34,10 @@ import uuid
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(ROOT, ".cache")
 ENDPOINT = "https://api.vectorizer.ai/api/v1/vectorize"
-# Vexel's reference settings (vexel: src/modules/upload/vectorizer-ai.service.ts)
+# the production payload (from Nico, Dec 16): unlimited colors, gap filler on, SVG, nothing kept on their side
 FIELDS = {
-    "processing.max_colors": "8",
-    "output.gap_filler.enabled": "false",
+    "processing.max_colors": "0",
+    "output.gap_filler.enabled": "true",
     "output.file_format": "svg",
     "policy.retention_days": "0",
 }
@@ -41,6 +45,8 @@ MAX_BYTES = 20 * 1024 * 1024
 VEXEL_URL = os.environ.get("VEXEL_URL", "http://127.0.0.1:3000").rstrip("/")
 VEXEL_DIR = os.environ.get("VEXEL_DIR") or os.path.join(os.path.dirname(ROOT), "vexel")
 VEXEL_LOG = os.path.join(CACHE, "vexel.log")
+VEXEL_API_URL = os.environ.get("VEXEL_API_URL", "http://127.0.0.1:3001").rstrip("/")  # (v4-r1's server keeps 3000)
+VEXEL_API_LOG = os.path.join(CACHE, "vexel-api.log")
 vexel_proc = None  # (the Vexel this server started, if it did)
 VEXEL_UPSCALE = {"v4-r1", "v5"}  # (Vexel's model upscalers; tracer=vexel, as Vexel's own page runs them)
 
@@ -83,7 +89,7 @@ def vectorize(image, ctype, mode):
     if mode == "production" and os.path.exists(cached):
         with open(cached, "rb") as f:
             return 200, f.read(), "image/svg+xml", {"X-Cache": "hit"}
-    status, out = relay(ENDPOINT, fields, image, ctype, {"Authorization": key}, "Vectorizer.AI", 180)
+    status, out, *_ = relay(ENDPOINT, fields, image, ctype, {"Authorization": key}, "Vectorizer.AI", 180)
     if status != 200:
         return status, out, "application/json"
     svg = out
@@ -96,7 +102,7 @@ def vectorize(image, ctype, mode):
 
 
 def relay(url, fields, image, ctype, headers, who, timeout):
-    """POST the image and fields as multipart -> (200, svg text) or (status, JSON error bytes)"""
+    """POST the image and fields as multipart -> (200, svg text, response headers) or (status, JSON error bytes)"""
     b = uuid.uuid4().hex
     body = b"".join(
         [f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields.items()]
@@ -107,7 +113,7 @@ def relay(url, fields, image, ctype, headers, who, timeout):
         **headers, "Content-Type": f"multipart/form-data; boundary={b}"})
     try:
         with OPENER.open(req, timeout=timeout) as r:
-            svg = r.read().decode("utf-8")
+            svg, got = r.read().decode("utf-8"), r.headers
     except urllib.error.HTTPError as e:
         try:
             j = json.loads(e.read(4000))
@@ -121,7 +127,7 @@ def relay(url, fields, image, ctype, headers, who, timeout):
     svg = re.sub(r"^(?:\s|<\?xml[^>]*\?>|<!--[\s\S]*?-->|<!DOCTYPE svg(?:\s+[^<>\[]*)?>)*", "", svg, flags=re.I)
     if not re.match(r"<svg(?:\s|>)", svg):
         return 502, err(f"{who} didn't return an SVG.")
-    return 200, svg
+    return 200, svg, got
 
 
 # Vexel's queue: serve.py sends it one image at a time, in order. A job whose page went away (a new image imported, the
@@ -201,7 +207,7 @@ def vexel_run(image, ctype, fields, cached, sock):
 
     threading.Thread(target=watch, daemon=True).start()
     t0 = time.monotonic()
-    status, out = relay(VEXEL_URL + "/vectorize", fields, image, ctype, {}, "Vexel", 1800)
+    status, out, *_ = relay(VEXEL_URL + "/vectorize", fields, image, ctype, {}, "Vexel", 1800)
     done.set()
     ms = str(round((time.monotonic() - t0) * 1000))
     if status != 200:
@@ -230,9 +236,9 @@ def vexel_place(job_id):
     return None
 
 
-def vexel_up():
+def vexel_up(url=VEXEL_URL):
     """is something listening on Vexel's port? (not an HTTP request: Vexel doesn't answer while the model runs)"""
-    u = urllib.parse.urlparse(VEXEL_URL)
+    u = urllib.parse.urlparse(url)
     try:
         with socket.create_connection((u.hostname, u.port or 80), timeout=1):
             return True
@@ -240,29 +246,85 @@ def vexel_up():
         return False
 
 
-def start_vexel():
-    """start Vexel if it isn't running and can be: -> its process, or None (with the reason printed)"""
-    u = urllib.parse.urlparse(VEXEL_URL)
-    if vexel_up():
-        return print(f"Vexel: already running at {VEXEL_URL}", flush=True)
+def start_vexel(url=VEXEL_URL, script="start:prod", built="main.js", log_path=VEXEL_LOG, who="Vexel"):
+    """start Vexel (or its API) if it isn't running and can be: -> its process, or None (with the reason printed)"""
+    u = urllib.parse.urlparse(url)
+    if vexel_up(url):
+        return print(f"{who}: already running at {url}", flush=True)
     if u.hostname not in ("127.0.0.1", "localhost"):
-        return print(f"Vexel: not running at {VEXEL_URL} (not this computer: start it there)", flush=True)
+        return print(f"{who}: not running at {url} (not this computer: start it there)", flush=True)
     npm = shutil.which("npm")
     missing = (f"no Vexel folder at {VEXEL_DIR} (set VEXEL_DIR)" if not os.path.isfile(os.path.join(VEXEL_DIR, "package.json"))
                else f"run npm ci in {VEXEL_DIR} first" if not os.path.isdir(os.path.join(VEXEL_DIR, "node_modules"))
-               else f"Vexel isn't built: run npm run build in {VEXEL_DIR} first" if not os.path.isfile(os.path.join(VEXEL_DIR, "dist", "main.js"))
+               else f"not built: run npm run build in {VEXEL_DIR} first" if not os.path.isfile(os.path.join(VEXEL_DIR, "dist", built))
                else "npm isn't installed (Vexel needs Node.js)" if not npm else "")
     if missing:
-        return print(f"Vexel: not started, {missing}. Its panels will say so.", flush=True)
+        return print(f"{who}: not started, {missing}. Its panels will say so.", flush=True)
     os.makedirs(CACHE, exist_ok=True)
-    log = open(VEXEL_LOG, "a", encoding="utf-8")
+    log = open(log_path, "a", encoding="utf-8")
     # Mac/Linux: its own process group, so all of npm's children stop with it. Windows: it shares this console, so
     # closing the window or Ctrl+C stops it too
     # (start:prod runs Vexel's existing build: npm run start would rebuild it, writing into the vexel folder)
-    proc = subprocess.Popen([npm, "run", "start:prod"], cwd=VEXEL_DIR, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+    proc = subprocess.Popen([npm, "run", script], cwd=VEXEL_DIR, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                             env={**os.environ, "PORT": str(u.port or 80)}, start_new_session=os.name != "nt")
-    print(f"Vexel: starting from {VEXEL_DIR} (output in .cache/vexel.log); it stops when this server stops", flush=True)
+    print(f"{who}: starting from {VEXEL_DIR} (output in .cache/{os.path.basename(log_path)}); it stops when this server stops", flush=True)
     return proc
+
+
+def vexel_api_methods():
+    """GET /api/vexel-api/methods -> {"methods": [{"id", "name", "description"}]}: the IDs Vexel's API accepts right now
+    (its answer to an unknown ID lists them), named from Vexel's own docs/vexel-api.md, so a changed set shows up here"""
+    b = uuid.uuid4().hex
+    req = urllib.request.Request(VEXEL_API_URL + "/v1/vectorize", method="POST",
+                                 data=f'--{b}\r\nContent-Disposition: form-data; name="methodId"\r\n\r\n0\r\n--{b}--\r\n'.encode(),
+                                 headers={"Content-Type": f"multipart/form-data; boundary={b}"})
+    try:
+        OPENER.open(req, timeout=10)
+        ids = []
+    except urllib.error.HTTPError as e:
+        try:
+            ids = [int(i) for i in json.loads(e.read(4000)).get("allowedMethodIds", [])]
+        except (ValueError, TypeError, AttributeError):
+            ids = []
+    except Exception:
+        return 503, err(f"Vexel's API isn't running at {VEXEL_API_URL}. In the vexel folder: npm run build, then "
+                        "npm run start:api (or restart this app, which starts it once it's built)."), "application/json"
+    if not ids:
+        return 502, err("Vexel's API didn't list its methods."), "application/json"
+    names = {}
+    try:  # (| 3 | Opacity layers | Builds masks from … | Built in · PNG with alpha |)
+        with open(os.path.join(VEXEL_DIR, "docs", "vexel-api.md"), encoding="utf-8") as f:
+            for m in re.finditer(r"^\| (\d+) \| ([^|]+?) \| ([^|]+?) \|", f.read(), re.M):
+                names[int(m.group(1))] = (m.group(2), m.group(3))
+    except OSError:
+        pass
+    methods = [{"id": i, "name": names.get(i, (f"Method {i}", ""))[0], "description": names.get(i, ("", ""))[1]} for i in ids]
+    return 200, json.dumps({"methods": methods}).encode(), "application/json"
+
+
+def vexel_api(image, ctype, method):
+    """POST /api/vexel-api?method=N -> the SVG, with X-Vexel-Label (what Vexel says it ran) and X-Elapsed-Ms. Fresh every
+    time (cache=false, as the VEXEL API tab asks for scoring); a 422 is an input rejection, never scored"""
+    if not re.fullmatch(r"[1-9]\d{0,2}", method):
+        return 400, err("Pick a Vexel API method."), "application/json"
+    t0 = time.monotonic()
+    status, out, *got = relay(VEXEL_API_URL + "/v1/vectorize", {"methodId": method, "cache": "false"}, image, ctype, {}, "Vexel's API", 600)
+    ms = str(round((time.monotonic() - t0) * 1000))
+    if status != 200:
+        if b"Couldn't reach" in out:
+            return 503, err(f"Vexel's API isn't running at {VEXEL_API_URL}: see .cache/vexel-api.log next to serve.py."), "application/json"
+        if b"HTTP 422" in out:
+            why = json.loads(out)["error"].split(": ", 1)[-1]
+            return 422, err(f"Input rejected by this method ({why}). Recorded as a rejection, not scored."), "application/json"
+        if b"HTTP 429" in out:
+            return 429, err("Vexel's API is busy with other images; pick the method again in a moment."), "application/json"
+        return status, out, "application/json"
+    h = got[0]
+    if h.get("X-Vexel-Method-Id") != method:  # (never score a different method than the one asked for)
+        return 502, err(f"Vexel ran method {h.get('X-Vexel-Method-Id')} instead of {method}: not scored."), "application/json"
+    ran = [h.get("X-Vexel-Tracer"), h.get("X-Vexel-Preset"), h.get("X-Vexel-Upscaler")]
+    label = " / ".join(dict.fromkeys(x for x in ran if x))  # (tracer, preset, upscaler, each once; headers are ASCII)
+    return 200, out.encode(), "image/svg+xml", {"X-Elapsed-Ms": ms, "X-Vexel-Label": label}
 
 
 def stop_vexel(proc):
@@ -362,6 +424,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send(404, err("Not found"), "application/json")
         if path == "/api/vectorizer-ai":
             return self.send(200, json.dumps({"configured": bool(api_key())}).encode(), "application/json")
+        if path == "/api/vexel-api/methods":
+            return self.send(*vexel_api_methods())
         if path == "/api/vexel/queue":
             job = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("job") or [""])[0]
             return self.send(200, json.dumps(vexel_place(job)).encode(), "application/json")
@@ -372,7 +436,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         url = urllib.parse.urlparse(self.path)
-        if url.path not in ("/api/vectorizer-ai", "/api/vexel", "/api/ai-review", "/api/ocr"):
+        if url.path not in ("/api/vectorizer-ai", "/api/vexel", "/api/vexel-api", "/api/ai-review", "/api/ocr"):
             return self.send(404, err("Not found"), "application/json")
         n = int(self.headers.get("Content-Length") or 0)
         ctype = self.headers.get("Content-Type", "")
@@ -385,7 +449,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send(400, err("Send a PNG, JPG, WebP or GIF of at most 20 MB."), "application/json")
         if url.path == "/api/ocr":
             return self.send(*ocr(self.rfile.read(n)))
-        q =urllib.parse.parse_qs(url.query)
+        if url.path == "/api/vexel-api":
+            return self.send(*vexel_api(self.rfile.read(n), ctype, (urllib.parse.parse_qs(url.query).get("method") or [""])[0]))
+        q = urllib.parse.parse_qs(url.query)
         if url.path == "/api/vexel":
             up = (q.get("upscale") or [""])[0]
             if up not in VEXEL_UPSCALE:
@@ -407,6 +473,7 @@ if __name__ == "__main__":
     server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"Vector Evaluator on http://localhost:{port}/  (Ctrl+C stops it)", flush=True)
     vexel_proc = start_vexel()
+    vexel_api_proc = start_vexel(VEXEL_API_URL, "start:api", "api.js", VEXEL_API_LOG, "Vexel API")
     if os.name != "nt":  # (closing the Terminal window, or a kill: stop Vexel too)
         for sig in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, lambda *_: sys.exit(0))
@@ -416,3 +483,4 @@ if __name__ == "__main__":
         pass
     finally:
         stop_vexel(vexel_proc)
+        stop_vexel(vexel_api_proc)

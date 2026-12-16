@@ -158,8 +158,8 @@ reference-error flags (needs the test set). `python3 ai_review.py` runs its self
 
 ## Vectorizer.AI
 
-Shown first, above Apex DTP. It's called the way Vexel calls it (`vexel/src/modules/upload/vectorizer-ai.service.ts`):
-production mode, at most 8 colors, gap filler off, SVG, nothing kept on their side. **Each new image costs 1 API
+Shown first, above Apex DTP. It's called the way production calls it (Nico's production payload, Dec 16):
+production mode, unlimited colors (`processing.max_colors` 0), gap filler on, SVG, nothing kept on their side. **Each new image costs 1 API
 credit**; `serve.py` caches results in `.cache/`, so importing the same image again is free.
 
 The key never reaches the browser: `serve.py` adds it. Put Vexel's value in a `.env` file next to `serve.py` (it's
@@ -172,6 +172,25 @@ VECTORIZER_AI_KEY="Basic ..."
 One call serves both panels. The API has no background option, so **Background removed** is the same SVG without its
 largest shape touching all four borders, the rule Vector Metrics sets for the benchmark. Vector Metrics doesn't
 re-run it for VM-15 (that would cost another credit).
+
+## Vexel API
+
+Vexel's evaluator API (`POST /v1/vectorize`, see the VEXEL API tab and `vexel/docs/vexel-api.md`) runs one of Vexel's
+current top methods per request, in seconds. The **Method** menu in its header lists what Vexel offers right now: the IDs
+come from Vexel's API itself and the names from its `docs/vexel-api.md`, so when Nico changes the top methods the app
+follows with no change here. Picking a method runs it on the current image; both modes come from that one call.
+
+- Every request asks for a fresh result (`cache=false`) and nothing is cached here, since an ID can mean another method
+  on another day. The header shows what Vexel says it ran (tracer / preset / upscaler).
+- A result whose method ID doesn't match the one picked is refused, never scored. HTTP 422 is shown as *Input rejected
+  by this method* (for example Opacity layers on art with no transparency) and isn't scored or ranked.
+- It counts in the Ranking like any engine, and its menu is hidden while names are hidden.
+
+It runs as its own process on port 3001 (`VEXEL_API_URL`), next to v4-r1's server on 3000. `serve.py` starts it with
+`npm run start:api` (Windows the same) when the Vexel folder has the API built (`dist/api.js`), and stops it on exit;
+its output goes to `.cache/vexel-api.log`. To build it, in the vexel folder: `npm run build` (on a new branch: we
+don't change Vexel's `develop`). Methods 1, 2, 7 and 8 need APEX and Chrome on this computer, 5 and 6 Python with
+scikit-image, 8 and 13 Waifu2x, 9–13 VTracer: see Vexel's guide.
 
 ## Vexel v4-r1
 

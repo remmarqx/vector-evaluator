@@ -121,7 +121,7 @@ there; cost is compared in BP-5 instead.
 ### The flow, for one imported image
 
 1. **Import** an image. Each engine traces it twice: **Background removed** (M1) and **Background preserved** (M2).
-   - **Vectorizer.AI** is shown first. It is called the way Vexel calls it (production, max 8 colors) through
+   - **Vectorizer.AI** is shown first. It is called the way Vexel calls it (as production does: unlimited colors, gap filler on) through
      `serve.py`, which adds the API key and caches results in `.cache/` (each new image costs 1 credit). The API has
      no background option, so "Background removed" drops its largest shape touching all four borders, the doc's rule.
    - **Apex DTP** runs in the browser, the way Apex's Builder runs it.
