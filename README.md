@@ -118,9 +118,14 @@ Background removed and Kept are ranked separately. A combined score shows only o
 2 points share a place (`2=`).
 
 - **Accuracy** is the output's Vector Metrics score. An output that fails Vector Metrics is marked, whatever its rank.
-- **Visual** is Claude's blind rating from the AI Assisted page, put on the sheet's anchors (5 = 100, 4 = 80, 3 = 50,
-  2 = 25, 1 = 0; halves in between), or a 0-100 typed in the panel (a typed score wins).
-- **Editability** is typed for now (the sheet's recolor-a-region test); its scripted check comes later.
+- **Visual** is Claude's blind rating, put on the sheet's anchors (5 = 100, 4 = 80, 3 = 50, 2 = 25, 1 = 0; halves in
+  between). Claude's review starts by itself once every engine has finished with the image (see AI Assisted).
+- **Editability** is the sheet's edit task, scripted (`edit.js`): the original's largest single-color area (its background
+  left out) is found, the output's shapes of that color are recolored, and the two renders are compared at up to 400 px.
+  Scored on the anchors from how much of the area changed (97% for 100, 90% for 80, 70% for 50) and how much outside it
+  did (2% / 5% / 15% of its size), capped at 80 when the area takes over 3 shapes a piece and 50 over 10. Its numbers show
+  when you point at the Editability bar. An output with no shape in that color scores 0.
+- A 0-100 typed in the panel replaces either. The panel says how both fill in, and when Claude's review is running.
 
 While the panel is open, engine names are hidden: the outputs show as Output A, B, C (shuffled for each image) and
 the clues that give an engine away (its notes, timings, the benchmark comparison) are hidden too. **Reveal names** shows
@@ -140,7 +145,10 @@ against people's blind ratings on the 47-image set, they're advisory only.
 shapes can look like letters. If the original has text and the output's words differ, the output is flagged. Script and
 stylized lettering may be misread: that's why it flags rather than fails, until it's tested on the 47 images.
 
-**Claude review, on a click.** **Review with Claude** runs Claude Code on this computer, signed in with your Claude
+**Claude review, automatic.** Once every engine has finished with an image (and again when the Vexel API's method
+changes), the app starts Claude's review by itself; there's no button (a failed review offers *Try again*). Every
+imported image is therefore sent to Anthropic: get the project owner's OK before importing the sports marks or image 47.
+It runs Claude Code on this computer, signed in with your Claude
 plan: it counts toward the plan's usage limits, with no API charges. `serve.py` (`ai_review.py`) removes any API-key
 variable (`ANTHROPIC_API_KEY` and the like) before starting it, so it can't bill an API account. Claude gets the
 original and every output shown so far, drawn at up to 768 px, unlabeled and shuffled (Vectorizer.AI's included), as

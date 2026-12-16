@@ -217,6 +217,7 @@ async function evaluate(id, mode) {
   await nextFrame();
   try {
     r.m = await Eval.measure(state.src, { v: r.v, own: r.svg, frame: r.frame }, mode, state.bg);
+    r.edit = await Edit.check(state.src, { v: r.v, frame: r.frame }).catch(() => null); // (the ranking's editability)
     $(id).querySelector(".diff").src = r.m.diff.url;
     $(id).querySelector(".diff-key").innerHTML = diffKey(r.m.diff);
     await renderEval(id);
@@ -346,6 +347,15 @@ async function textCheck(id) {
   }
 }
 
+/** Claude's review, started by itself once every engine has finished with this image (and again when the Vexel API's
+ *  method changes); one at a time: a change while one runs reviews again after it */
+function autoReview(gen) {
+  if (gen !== state.gen || !aiIds().length) return;
+  if (state.ai?.status === "running") return void (state.aiAgain = true);
+  state.aiAgain = false;
+  runAI().then(() => state.aiAgain && autoReview(state.gen));
+}
+
 async function runAI() {
   const gen = state.gen, ids = aiIds();
   state.ai = { status: "running", ids };
@@ -389,10 +399,9 @@ async function renderAI(id) {
       `<b>${t.differs ? "differs" : "matches"}</b></p>`;
   let claude;
   if (!ai) {
-    claude = `<p><b>Claude review not run for this image.</b> It shows Claude the original and the ${n} output${n === 1 ? "" : "s"} ` +
-      `shown so far, unlabeled, twice. It runs Claude Code on this computer with your Claude plan: no API charges, but it counts ` +
-      `toward your plan's usage limits. Wait for every engine to finish first; the same images again are free from the cache.</p>` +
-      `<button class="btn small ai-run" type="button">Review with Claude</button>`;
+    claude = `<p class="muted">Claude reviews this image by itself once every engine has finished: the original and the ` +
+      `${n} output${n === 1 ? "" : "s"}, unlabeled, twice. It runs Claude Code on this computer with your Claude plan (no API ` +
+      `charges; it counts toward the plan's usage limits). The same images again come from the cache.</p>`;
   } else if (ai.status === "running") {
     claude = `<p class="muted">Claude is reviewing ${ai.ids.length} outputs, twice (a minute or two)…</p>`;
   } else if (ai.status === "error") {
@@ -658,7 +667,8 @@ $("vexel-method").addEventListener("change", (ev) => {
   state.vexelMethod = ev.target.value;
   if (!state.file) return;
   VexelApi.start(state.file); // (the new method's call goes out now)
-  runVexelApi(state.gen);
+  const gen = state.gen;
+  runVexelApi(gen).then(() => autoReview(gen)); // (a new output: reviewed again with the others)
 });
 
 async function load(file) {
@@ -754,6 +764,7 @@ async function load(file) {
   } finally {
     clearInterval(timer);
   }
+  autoReview(gen); // (every engine has finished: Claude's review starts by itself)
 }
 
 $("file").addEventListener("change", (e) => {
@@ -795,7 +806,7 @@ function rankRows(bench = false) {
     const id = `${e.id}-${rank.mode}`, r = state.results[id], t = rank.typed[id] || {};
     const claude = ai[id] && !ai[id].error ? anchored(ai[id].rating) : null;
     const row = { id, e, has: !!r, label: rank.blind[e.id] ? `Output ${rank.blind[e.id]}` : e.name, a: r && r.vmTotal != null ? Math.round(r.vmTotal) : null,
-      fail: r?.vmVerdict === "Fail" ? r.vmWhy || [] : null, claude, v: t.v ?? claude, ed: t.e ?? null };
+      fail: r?.vmVerdict === "Fail" ? r.vmWhy || [] : null, claude, v: t.v ?? claude, auto: r?.edit ?? null, ed: t.e ?? r?.edit?.score ?? null };
     row.c = row.a != null && row.v != null && row.ed != null ? Math.round(RANK_W.a * row.a + RANK_W.v * row.v + RANK_W.e * row.ed) : null;
     return row;
   }).sort((x, y) => (y.c ?? -1) - (x.c ?? -1) || x.label.localeCompare(y.label));
@@ -807,17 +818,20 @@ function renderRank() {
   const a = list.contains(document.activeElement) && document.activeElement.dataset.k ? [document.activeElement.dataset.id, document.activeElement.dataset.k] : null;
   if (!state.img) return (list.innerHTML = '<li class="muted small">Import an image to rank its outputs.</li>');
   let place = 0, prev = null;
-  const bar = (name, x) => `<div class="rk-c"><span>${name} <b class="mono">${x ?? "–"}</b></span><i style="--w:${x ?? 0}%"></i></div>`;
+  const bar = (name, x, why = "") => `<div class="rk-c"${why ? ` title="${esc(why)}"` : ""}><span>${name} <b class="mono">${x ?? "–"}</b></span><i style="--w:${x ?? 0}%"></i></div>`;
   const field = (row, k, name, ph) =>
     `<label class="rk-in"><span>${name}</span><input type="number" min="0" max="100" step="1" inputmode="numeric" data-id="${row.id}" data-k="${k}"` +
     ` value="${rank.typed[row.id]?.[k] ?? ""}" placeholder="${ph}" aria-label="${name} for ${rank.shown ? esc(row.e.name) : row.label}, 0 to 100"></label>`;
-  // (Visual and Editability aren't measured by the app yet: say so once, where the empty scores are)
-  const howTo = [...rows, ...rankRows(true)].some((r) => r.has && (r.v == null || r.ed == null))
-    ? '<li class="rk-how small">Visual and Editability aren\'t measured by the app yet: type a 0–100 score for each output. ' +
-      "<b>Visual</b>: how clean it looks at print size (smudges, stray shapes, color bleed, jagged edges, broken borders); " +
-      "a Claude review on the AI Assisted page fills it in for you. <b>Editability</b>: recolor the same region in each SVG " +
-      "and score how cleanly it changed, without breaking the shapes around it. 100 = no issues, 80 = minor, 50 = major, 0 = unusable.</li>"
-    : "";
+  // how Visual and Editability fill in, with Claude's assistance (and where the review stands)
+  const ai = state.ai;
+  const howTo = '<li class="rk-how small">Visual and Editability fill in by themselves, with Claude\'s assistance. ' +
+    "<b>Visual</b>: once every output is ready, Claude reviews them blind for smudges, stray shapes, color bleed, jagged " +
+    "edges and broken borders. <b>Editability</b>: the largest color area is recolored in each SVG, scoring whether all of it " +
+    "changed, nothing around it did, and how many shapes it took. 100 = no issues, 80 = minor, 50 = major, 0 = unusable; " +
+    "a score you type replaces either." +
+    (ai?.status === "running" ? " <b>Claude is reviewing these outputs now (a minute or two).</b>"
+      : ai?.status === "error" ? ` <b class="fail">Claude's review failed: ${esc(ai.error)}</b>`
+      : !ai ? " Claude's review starts when every engine has finished." : "") + "</li>";
   list.innerHTML = howTo + rows.map((row) => {
     if (row.c != null) place = prev != null && prev - row.c <= TIE ? place : place + 1; // (a tie shares the place above)
     const tie = row.c != null && prev != null && prev - row.c <= TIE;
@@ -832,7 +846,7 @@ function renderRank() {
     return `<li class="rk-row${cls}">` +
       `<div class="rk-top"><span class="rk-place mono">${placeText}</span><span class="rk-name">${name}</span>` +
       `<span class="rk-score">${row.c ?? `<span class="muted small">Needs ${missing}</span>`}</span></div>` +
-      `<div class="rk-bars">${bar("Accuracy", row.a)}${bar("Visual", row.v)}${bar("Editability", row.ed)}</div>` +
+      `<div class="rk-bars">${bar("Accuracy", row.a)}${bar("Visual", row.v, row.claude != null ? "Claude's blind rating, on the sheet's anchors" : "")}${bar("Editability", row.ed, row.auto?.note || "")}</div>` +
       (row.fail ? `<p class="small fail">Fails Vector Metrics${row.fail.length ? `: ${esc(row.fail.map((x) => x.replace(/\.$/, "")).join("; "))}` : ""}. Check it before accepting it, whatever its rank.</p>` : "") +
       (row.has ? `<div class="rk-ins">${field(row, "v", "Visual", row.claude != null ? `Claude ${row.claude}` : "0–100")}${field(row, "e", "Editability", "0–100")}</div>` : "") +
       `</li>`;
