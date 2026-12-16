@@ -154,7 +154,9 @@ variable (`ANTHROPIC_API_KEY` and the like) before starting it, so it can't bill
 original and every output shown so far, drawn at up to 768 px, unlabeled and shuffled (Vectorizer.AI's included), as
 files it may only read; it runs twice at once, the second time in reverse order. For each output it returns a 1-5
 rating and the six rubric scores (smudges, stray shapes, color bleed, jagged edges, broken borders, professionally
-drawn), its rank, "same logo?", the text it reads and a plain-language reason. It flags an output rated under 3, one that
+drawn; each item with a pink border shows, like **Where?**, the spots where the measurements found that kind of fault:
+smudges VM-06/07, stray shapes VM-11, color bleed VM-05/01, jagged edges VM-04/02, broken borders VM-09/02, professionally
+drawn all of them), its rank, "same logo?", the text it reads and a plain-language reason. It flags an output rated under 3, one that
 may not be the same logo, or one whose two passes differ by more than 1 point. Results are cached in `.cache/`, so the
 same images again use nothing. The model (`claude-opus-5-5`) and the prompt (`ai-review-2`) are pinned in
 `ai_review.py`; changing either means a re-baseline (bump `PROMPT_VERSION`).

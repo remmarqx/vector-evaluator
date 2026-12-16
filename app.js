@@ -197,8 +197,24 @@ function spotImage(sp, w, h) {
   rings.slice(0, 200).forEach(([x, y, r]) => { g.beginPath(); g.arc(x, y, Math.max(r * 1.3, big / 40), 0, 2 * Math.PI); g.stroke(); });
   return { url: c.toDataURL(), count, rings: rings.length };
 }
+// Claude's rubric (AI Assisted) has no locations of its own: each item shows where the measurements found that kind of fault
+const AI_RUBRIC = { smudges: "Smudges", stray_shapes: "Stray shapes", color_bleed: "Color bleed", jagged_edges: "Jagged edges", broken_borders: "Broken borders", professional: "Professionally drawn" };
+const AI_SPOTS = { smudges: ["VM-06", "VM-07"], stray_shapes: ["VM-11"], color_bleed: ["VM-05", "VM-01"], jagged_edges: ["VM-04", "VM-02"],
+  broken_borders: ["VM-09", "VM-02"], professional: ["VM-01", "VM-02", "VM-04", "VM-05", "VM-06", "VM-07", "VM-09", "VM-11"] };
+/** a metric's spots, or ("ai:smudges") those of the metrics behind a rubric item, together */
+function spotsOf(r, key) {
+  if (!key.startsWith("ai:")) return r.vm.spots.by[key];
+  const n = r.vm.spots.w * r.vm.spots.h, out = { mask: null, pts: [] };
+  for (const m of AI_SPOTS[key.slice(3)]) {
+    const sp = r.vm.spots.by[m];
+    if (sp?.mask) { out.mask ||= new Uint8Array(n); for (let i = 0; i < n; i++) if (sp.mask[i]) out.mask[i] = 1; }
+    if (sp?.pts) out.pts.push(...sp.pts);
+  }
+  return out;
+}
+
 function showSpot(panel, id, metric) {
-  const r = state.results[id], sp = r.vm.spots.by[metric], row = r.vmRows.find((x) => x.id === metric);
+  const r = state.results[id], sp = spotsOf(r, metric), ai = metric.startsWith("ai:"), row = !ai && r.vmRows.find((x) => x.id === metric);
   const { url, count, rings } = spotImage(sp, r.vm.spots.w, r.vm.spots.h);
   panel.querySelector(".spot").src = url;
   panel.classList.add("spotting");
@@ -206,7 +222,8 @@ function showSpot(panel, id, metric) {
   const share = count / (r.vm.spots.w * r.vm.spots.h);
   const where = [share >= 0.0001 ? `${(share * 100).toFixed(share < 0.01 ? 2 : 1)}% of the picture` : "", rings ? `${rings} small spot${rings === 1 ? "" : "s"} circled` : ""].filter(Boolean).join(", ");
   panel.querySelector(".spot-key").innerHTML =
-    `<span><b>Where:</b> ${esc(metric)} ${esc(row.name)}, in pink${where ? ` (${esc(where)})` : ""}.</span> <span class="muted">${esc(SEE[metric] || "")}</span> ` +
+    (ai ? `<span><b>Where:</b> ${esc(AI_RUBRIC[metric.slice(3)])}, in pink${where ? ` (${esc(where)})` : ""}: where the measurements found this kind of fault (${esc(AI_SPOTS[metric.slice(3)].join(", "))}).</span> `
+      : `<span><b>Where:</b> ${esc(metric)} ${esc(row.name)}, in pink${where ? ` (${esc(where)})` : ""}.</span> <span class="muted">${esc(SEE[metric] || "")}</span> `) +
     `<button class="btn small spot-off" type="button">Clear</button>`;
 }
 
@@ -412,13 +429,15 @@ async function renderAI(id) {
   } else if (ai.data.results[id].error) {
     claude = `<p class="error">${esc(ai.data.results[id].error)}</p>`;
   } else {
-    const R = { smudges: "Smudges", stray_shapes: "Stray shapes", color_bleed: "Color bleed", jagged_edges: "Jagged edges", broken_borders: "Broken borders", professional: "Professionally drawn" };
     const eng = ENGINE_OF(id);
     claude =
       `<p><b>Claude rates it ${a.rating.toFixed(1)} of 5</b> · ranked ${a.rank == null ? "—" : a.rank.toFixed(1)} of ${ai.data.count}` +
       ` · ${a.stable ? "both passes agree" : "unstable"} · ${a.same_logo ? "same logo" : "may not be the same logo"}</p>` +
       `<p>${esc(a.why)}</p>` +
-      `<div class="ai-rubric">${Object.entries(R).map(([k, t]) => `<span class="chip small">${t} ${a.rubric[k].toFixed(1)}</span>`).join("")}</div>` +
+      // (each item a Where? of its own, when the measurements found anything of that kind)
+      `<div class="ai-rubric">${Object.entries(AI_RUBRIC).map(([k, t]) => hasSpots(spotsOf(r, `ai:${k}`))
+        ? `<button class="chip small spot-btn ai-where" type="button" data-spot="ai:${k}" aria-pressed="false" title="Show where on the picture: where the measurements found this kind of fault">${t} ${a.rubric[k].toFixed(1)}</button>`
+        : `<span class="chip small" title="The measurements found nothing of this kind to show">${t} ${a.rubric[k].toFixed(1)}</span>`).join("")}</div>` +
       `<p class="muted small">Seen blind as output ${esc(a.label)} <span class="ai-who">(it was ${esc(eng ? eng.name : id)})</span> · ${esc(ai.data.model)}, prompt ${esc(ai.data.prompt)}` +
       `${ai.cached ? " · from the cache" : ""}</p>`;
   }
