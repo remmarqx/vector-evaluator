@@ -1037,10 +1037,59 @@ async function truthOne(e, gen) {
   return source;
 }
 
+// ---------------------------------------------------------------- the progress toast
+// Up while an import works, saying what's left (the engines' results, Claude's review, the recording) and for how long;
+// it goes only when everything is done, after a moment saying so. work: the import's promise (settles when its results
+// and recording are done); Claude's review is read from state. A newer import takes it over.
+const Busy = (() => {
+  const el = $("busy");
+  let job = null;
+  const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  /** fresh: a new image (until load() has taken it in, the state is still the last image's) */
+  function watch(work, what, fresh = true) {
+    const me = (job = { t0: Date.now(), settled: false, gen: fresh ? state.gen : null });
+    work.finally(() => (me.settled = true));
+    el.hidden = false;
+    el.classList.remove("done");
+    (function tick() {
+      if (job !== me) return;
+      const ids = ENGINES.filter((e) => e.run && state.running.has(e.id)).flatMap((e) => MODES.map((m) => `${e.id}-${m.id}`));
+      const ready = ids.filter((id) => state.results[id]?.vmTotal != null || state.results[id]?.vmVerdict || $(id)?.querySelector(".art .error")).length;
+      const reviewing = state.ai?.status === "running" || state.aiAgain, s = Math.round((Date.now() - me.t0) / 1000);
+      const share = ids.length ? ready / ids.length : 1;
+      if (me.settled && !reviewing) {
+        el.classList.add("done");
+        $("busy-title").textContent = "Done";
+        $("busy-text").textContent = `${what}: ${ready} result${ready === 1 ? "" : "s"} in ${clock(s)}`;
+        $("busy-bar").style.width = "100%";
+        return setTimeout(() => job === me && (el.hidden = true), 2500);
+      }
+      $("busy-title").textContent = `Still working on ${what}…`;
+      if (me.gen === state.gen && !me.settled) { // (not taken in yet)
+        $("busy-text").textContent = `Reading the image · ${clock(s)}. This goes away when everything is done.`;
+        $("busy-bar").style.width = "2%";
+        return setTimeout(tick, 500);
+      }
+      $("busy-text").textContent = (ready < ids.length ? `Vectorizing and scoring: ${ready} of ${ids.length} results ready`
+        : reviewing ? "Claude is reviewing the results (a minute or two)"
+        : $("report-record").checked ? "Recording the report" : "Finishing") + ` · ${clock(s)}. This goes away when everything is done.`;
+      $("busy-bar").style.width = `${Math.round((ready < ids.length ? share * 0.8 : reviewing ? 0.9 : 0.97) * 100)}%`;
+      setTimeout(tick, 500);
+    })();
+  }
+  return { watch };
+})();
+
 /** engines chosen after an import (or Vexel's methods, come after it): they run now, then Claude reviews again */
-async function runChosen() {
-  const gen = state.gen, list = ENGINES.filter((e) => e.run && chosen(e) && !state.running.has(e.id));
-  if (!state.img || !list.length) return;
+function runChosen() {
+  const list = ENGINES.filter((e) => e.run && chosen(e) && !state.running.has(e.id));
+  if (!state.img || !list.length) return Promise.resolve();
+  const work = runMore(list);
+  Busy.watch(work, `${list.length} more engine${list.length === 1 ? "" : "s"}`, false);
+  return work;
+}
+async function runMore(list) {
+  const gen = state.gen;
   list.forEach((e) => state.running.add(e.id));
   for (const e of list) for (const m of MODES) resetPanel($(`${e.id}-${m.id}`), state.truth ? "The imported SVG…" : e.ownFrame ? "Vectorizing…" : "Tracing…");
   if (state.truth) for (const e of list) await truthOne(e, gen);
@@ -1057,7 +1106,8 @@ $("file").addEventListener("change", (e) => {
   if (!f) return;
   $("import-menu").open = false;
   Report.importing(false); // (View report waits for this import)
-  load(f).then((gen) => gen && gen === state.gen && (Report.importing(true), Report.record(gen))); // (record skips it if another image came in meanwhile)
+  const work = load(f).then((gen) => gen && gen === state.gen && (Report.importing(true), Report.record(gen))); // (record skips it if another image came in meanwhile)
+  Busy.watch(work, f.name);
 });
 
 // ---------------------------------------------------------------- Ranking (the Ranking Criterias sheet)

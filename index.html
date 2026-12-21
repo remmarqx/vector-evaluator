@@ -158,6 +158,12 @@
     <ol class="rank-list" id="rank-list"></ol>
   </aside>
 
+  <!-- an import at work: says what's left until everything is done (every engine, Claude's review, the recording) -->
+  <div class="busy" id="busy" role="status" aria-live="polite" hidden>
+    <span class="busy-spin" aria-hidden="true"></span>
+    <div><b id="busy-title"></b><span id="busy-text"></span><i class="busy-bar"><i id="busy-bar"></i></i></div>
+  </div>
+
   <!-- the set report at work: covers the app (inert behind it) until it's done or stopped -->
   <div class="overlay" id="report-progress" role="dialog" aria-modal="true" aria-labelledby="rp-title" hidden>
     <div class="dialog">

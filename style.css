@@ -375,6 +375,21 @@ body.ranking .layout { margin-right: 340px; }
 .menu-list > button:hover, .menu-list > label:hover, .menu-list > a:hover { background: var(--accent-soft); }
 
 /* the set report at work: a modal over the whole app */
+/* the progress toast: bottom right (left of the Ranking when it's open), until the import is done */
+.busy { position: fixed; right: 16px; bottom: 16px; z-index: 15; display: flex; gap: 10px; align-items: flex-start; width: 300px; padding: 11px 13px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.16); font-size: 12px; }
+.busy[hidden] { display: none; }
+body.ranking .busy { right: 356px; }
+.busy b { display: block; margin-bottom: 2px; }
+.busy span { color: var(--muted); }
+.busy > div { flex: 1; min-width: 0; }
+.busy-spin { flex: none; width: 14px; height: 14px; margin-top: 1px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: busy-spin 0.8s linear infinite; }
+.busy.done .busy-spin { animation: none; border-color: var(--ok); background: var(--ok); }
+.busy-bar { display: block; height: 4px; margin-top: 7px; border-radius: 2px; background: var(--check); overflow: hidden; }
+.busy-bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.3s; }
+.busy.done .busy-bar > i { background: var(--ok); }
+@keyframes busy-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .busy-spin { animation-duration: 3s; } }
 .overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: rgba(15, 18, 24, 0.55); }
 .overlay[hidden] { display: none; }
 .dialog { width: min(560px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; gap: 8px; padding: 18px 20px; background: var(--panel); border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3); }

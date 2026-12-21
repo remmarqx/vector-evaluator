@@ -55,6 +55,14 @@ The SVG reader (also used for every engine's SVG) reads paths, rects, circles, e
 a stroke in another color than the fill (an outline, a line) is kept as its own outline layer; numbers like `1e-4` are
 read as numbers (they used to be taken for commands, which bent the shape after them; no cached engine output used them).
 
+## Progress toast
+
+While a single import works, a small notice at the bottom right (left of the Ranking when it's open) says what's left
+and for how long: reading the image, then *Vectorizing and scoring: k of n results ready*, then *Claude is reviewing the
+results*, then *Recording the report*. It has no close button: it goes only when everything is done, after a moment
+saying *Done* with the time it took. Engines chosen after an import bring it back while they run. A set has its own
+progress window instead.
+
 ## Engines run side by side
 
 On import every engine starts at once (the Vectorizer.AI, Vexel API and v4-r1 calls go out while Apex traces), and each
