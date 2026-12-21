@@ -236,7 +236,7 @@
         `<td class="n">${num(g.avg, 2)}</td><td class="n">${num(g.vai, 2)}</td><td class="n">${signed(g.diff)}</td>` +
         z(g.wins) + z(g.ties) + z(g.losses) + z(g.rej) + z(g.fail) + `<td class="chev">›</td></tr>` +
         (open ? `<tr class="m-detail"><td colspan="11">${detail(g, bench)}</td></tr>` : "");
-    }).join("") || `<tr><td colspan="11" class="muted">${outcomes.length ? "Nothing matches." : "No reports recorded yet. Import an image (with Report → Record each import on) or run a set."}</td></tr>`;
+    }).join("") || `<tr><td colspan="11" class="muted">${outcomes.length ? "Nothing matches." : "No reports recorded yet. Import an image or a set (Import Image ▾, with Record in Reports on)."}</td></tr>`;
   }
   /** a method's images: its score, Vectorizer.AI's, the difference, and the report it came from */
   function detail(g, bench) {
@@ -308,8 +308,8 @@
     const used = usedBy(), kind = view === "sets" ? "set" : "import", q = $("q").value.trim().toLowerCase();
     const mine = all.filter((r) => r.kind === kind), archived = mine.filter((r) => r.archived).length;
     $("l-title").textContent = $("l-h2").textContent = kind === "set" ? "Sets" : "Imports";
-    $("l-sub").textContent = kind === "set" ? "Each set of images run from Report → A set of images…, with its images and its best method."
-      : "Each image recorded on import (Report → Record each import), with how many reports used it and its best method.";
+    $("l-sub").textContent = kind === "set" ? "Each set of images run from Import Image ▾ → Set of images…, with its images and its best method."
+      : "Each image recorded on import (Import Image ▾ → Record in Reports), with how many reports used it and its best method.";
     $("n-archived").textContent = archived;
     const rows = mine.filter((r) => $("show-archived").checked || !r.archived).map((r) => ({
       r, name: r.images[0]?.name || "", used: kind === "set" ? r.images.length : used.get(r.images[0]?.name) || 0,
@@ -334,7 +334,7 @@
         `<td>${esc(r.best || "–")}</td>${actions(r)}</tr>`).join("");
     }
     if (!rows.length) $("rows").innerHTML = `<tr><td colspan="6" class="muted">${mine.length ? "Nothing matches." : kind === "set"
-      ? "No sets yet. Run one from the evaluator's Report → A set of images…" : "No imports recorded yet. Import an image with Report → Record each import on."}</td></tr>`;
+      ? "No sets yet. Run one from the evaluator's Import Image ▾ → Set of images…" : "No imports recorded yet. Import an image with Import Image ▾ → Record in Reports on."}</td></tr>`;
   }
   async function load() {
     try {
