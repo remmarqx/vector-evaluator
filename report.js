@@ -204,8 +204,9 @@ ul{margin:4px 0;padding-left:20px}`;
     if (gen !== state.gen || recordedGen.gen === gen) return; // (another image came in, or it's recorded)
     const chip = $("file-text"), d = await collect(true);
     try {
-      await save(page(`Evaluator report: ${d.image}`, imageHTML(d), d), [d], "import");
+      const meta = await save(page(`Evaluator report: ${d.image}`, imageHTML(d), d), [d], "import");
       recordedGen.gen = gen;
+      if (gen === state.gen) $("blind-link").href = `blind-rating.html?id=${encodeURIComponent(meta.id)}`; // (Blind rating opens on this image)
       if (gen === state.gen) chip.insertAdjacentHTML("beforeend", ` <span class="mono">· recorded</span>`);
     } catch (e) {
       if (gen === state.gen) chip.insertAdjacentHTML("beforeend", ` <span class="mono">· not recorded: ${esc(e.message)}</span>`);
@@ -248,6 +249,7 @@ ul{margin:4px 0;padding-left:20px}`;
   document.addEventListener("click", (e) => e.target.closest("[data-results]") && results());
   function importing(done) {
     lastSet = null;
+    if (!done) $("blind-link").href = "blind-rating.html"; // (a new image: until it's recorded, Blind rating opens as it was left)
     viewItem("This image's report", done ? `${state.name}: scores, why results fail, Claude's review, the Ranking, pictures` : "Ready once the import is done", done);
   }
   async function one() {

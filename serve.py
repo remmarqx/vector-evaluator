@@ -45,6 +45,7 @@ FIELDS = {
     "policy.retention_days": "0",
 }
 MAX_BYTES = 20 * 1024 * 1024
+MAX_REPORT_BYTES = 120 * 1024 * 1024  # (a report keeps pictures of every result in both modes: 17 engines pass 20 MB)
 VEXEL_URL = os.environ.get("VEXEL_URL", "http://127.0.0.1:3000").rstrip("/")
 VEXEL_DIR = os.environ.get("VEXEL_DIR") or os.path.join(os.path.dirname(ROOT), "vexel")
 VEXEL_LOG = os.path.join(CACHE, "vexel.log")
@@ -626,8 +627,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         ctype = self.headers.get("Content-Type", "")
         if url.path in ("/api/ai-review", "/api/reports"):
-            if not 0 < n <= MAX_BYTES or ctype != "application/json":
-                return self.send(400, err("Send JSON of at most 20 MB."), "application/json")
+            limit = MAX_REPORT_BYTES if url.path == "/api/reports" else MAX_BYTES
+            if not 0 < n <= limit or ctype != "application/json":
+                return self.send(400, err(f"Send JSON of at most {limit // 1024 // 1024} MB."), "application/json")
             if url.path == "/api/reports":
                 return self.send(*save_report(self.rfile.read(n)))
             status, body, out_type, *headers = ai_review(self.rfile.read(n))

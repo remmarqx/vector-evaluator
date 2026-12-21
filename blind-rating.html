@@ -257,7 +257,8 @@
     if (location.hash === "#agree") view("agree");
     fillPick();
     if (!images.length) { $("r-gone").hidden = false; $("r-gone").textContent = "No recorded images yet. Import an image with Record in Reports on, then come back."; return; }
-    const want = images.some((im) => im.id === store("rateImage")) ? store("rateImage") : images[0].id;
+    const asked = new URLSearchParams(location.search).get("id"); // (from the evaluator: the image just recorded)
+    const want = [asked, store("rateImage")].find((id) => id && images.some((im) => im.id === id)) || images[0].id;
     $("pick").value = want; open(want);
   })();
 })();
