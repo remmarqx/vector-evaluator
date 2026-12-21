@@ -23,7 +23,19 @@
   .scale { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; font-size: 12px; }
   .scale div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; color: var(--muted); }
   .scale b { color: var(--fg); font-size: 14px; margin-right: 4px; }
+  /* the original in its own column, pinned under the top bars while the results scroll beside it */
+  .rate-area { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 14px; align-items: start; }
+  .orig-col { position: sticky; top: calc(var(--top-h, 49px) + var(--vb-h, 44px)); max-height: calc(100vh - var(--top-h, 49px) - var(--vb-h, 44px) - 12px); overflow: auto; }
+  .orig-col:empty { display: none; }
+  .rate-area:has(.orig-col:empty) { grid-template-columns: minmax(0, 1fr); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+  /* a narrow window: the original on top, smaller, still pinned */
+  @media (max-width: 760px) {
+    .rate-area { grid-template-columns: minmax(0, 1fr); }
+    .orig-col { z-index: 1; max-height: none; box-shadow: 0 6px 12px -8px rgba(0, 0, 0, 0.25); border-radius: 12px; }
+    .orig-col .pic { aspect-ratio: auto; height: 30vh; }
+    .orig-col .card > p { display: none; }
+  }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
   .card.orig { border-color: var(--accent); }
   .card.done { border-color: var(--ok); }
@@ -52,7 +64,7 @@
   .bdk { display: none; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); }
   .card.diffing .bdk:not(:empty) { display: flex; }
   .bdk i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
-  .viewbar { position: sticky; top: 49px; z-index: 2; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; margin: 0 0 8px; background: var(--bg, #f6f7f9); }
+  .viewbar { position: sticky; top: var(--top-h, 49px); z-index: 2; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; margin: 0 0 8px; background: var(--bg, #f6f7f9); }
   #views button { display: inline-flex; align-items: center; gap: 5px; }
   .zoom-wrap { position: relative; }
   .zoom-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 250px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); font-size: 11px; }
@@ -126,7 +138,7 @@
       </div>
       <span class="muted small">Magnified: drag a picture to move around; every picture follows. Each result has <b>Diff</b> and <b>Wipe</b>.</span>
     </div>
-    <div class="grid" id="grid"></div>
+    <div class="rate-area" id="rate-area"><aside class="orig-col" id="orig" aria-label="The original"></aside><div class="grid" id="grid" aria-label="The results to rate"></div></div>
     <p class="gone" id="r-gone" hidden></p>
     <div class="bar-save" id="save-bar" hidden><button class="btn primary" type="button" id="save">Save and reveal</button><span class="muted" id="save-note"></span></div>
   </section>
@@ -193,7 +205,7 @@
     if (keep) $("pick").value = keep;
   }
   async function open(id) {
-    $("grid").innerHTML = ""; $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "Loading…";
+    $("grid").innerHTML = $("orig").innerHTML = ""; $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "Loading…";
     const res = await fetch(`/api/reports/${encodeURIComponent(id)}`);
     const m = res.ok && DATA.exec(await res.text());
     if (!m) { report = null; $("r-gone").textContent = "This image's report couldn't be read."; return; }
@@ -205,17 +217,17 @@
     document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
     if (!report) return;
     const d = report.data, outs = d.outputs.filter((o) => o.picture && modeOf(o) === mode);
-    if (!rater()) { $("grid").innerHTML = ""; $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "Type your name at the top first: each person's ratings are kept apart."; return; }
-    if (!outs.length) { $("grid").innerHTML = ""; $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "This image's report has no pictures of its results in this mode."; return; }
+    if (!rater()) { $("grid").innerHTML = $("orig").innerHTML = ""; $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "Type your name at the top first: each person's ratings are kept apart."; return; }
+    if (!outs.length) { $("grid").innerHTML = $("orig").innerHTML = ""; $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "This image's report has no pictures of its results in this mode."; return; }
     $("r-gone").hidden = true;
     const done = new Map(mine(report.id).map((r) => [r.output, r]));
     urls.forEach((u) => URL.revokeObjectURL(u)); urls = [];
     shown = shuffled(outs, `${rater()}|${report.id}|${mode}`); // (cards carry their place in this list, never a method's id)
     const revealed = shown.every((o) => done.has(o.id));
-    $("grid").innerHTML = `<div class="card orig"><div class="card-top"><span class="letter">Original</span><span class="muted">${esc(d.image)}</span></div>` +
+    $("orig").innerHTML = `<div class="card orig"><div class="card-top"><span class="letter">Original</span><span class="muted">${esc(d.image)}</span></div>` +
       `<div class="pic"><div class="bf"><img class="ba" src="${d.originalFull || d.original}" alt="The original"></div></div>` +
-      `<p class="muted small">Compare each result with this.${d.originalFull ? "" : " (This report kept the original at 400 px only, so it blurs when magnified; reports from now on keep it full size.)"}</p></div>` +
-      shown.map((o, i) => {
+      `<p class="muted small">Compare each result with this.${d.originalFull ? "" : " (This report kept the original at 400 px only, so it blurs when magnified; reports from now on keep it full size.)"}</p></div>`;
+    $("grid").innerHTML = shown.map((o, i) => {
         const L = String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : ""), r = done.get(o.id), c = o.claude?.rating ?? null;
         const dif = r && c != null ? r.rating - c : null, cls = dif == null ? "" : Math.abs(dif) <= 0.5 ? "diff-0" : Math.abs(dif) <= 1 ? "diff-1" : "diff-2";
         return `<div class="card${r ? " done" : ""}" data-out="${i}"><div class="card-top"><span class="letter">${L}</span></div>` +
@@ -399,23 +411,23 @@
     for (const q of document.querySelectorAll(".pic")) if (q !== p) { q.scrollLeft = fx * (q.scrollWidth - q.clientWidth); q.scrollTop = fy * (q.scrollHeight - q.clientHeight); }
     requestAnimationFrame(() => (syncing = false));
   }
-  $("grid").addEventListener("scroll", (e) => e.target.classList?.contains("pic") && syncFrom(e.target), true);
+  $("rate-area").addEventListener("scroll", (e) => e.target.classList?.contains("pic") && syncFrom(e.target), true);
   // drag to pan (magnified); Wipe follows the pointer
   let drag = null;
-  $("grid").addEventListener("pointerdown", (e) => {
+  $("rate-area").addEventListener("pointerdown", (e) => {
     const p = e.target.closest(".pic");
     if (!p || zoom <= 1 || p.closest(".card.wiping")) return;
     drag = { p, x: e.clientX, y: e.clientY, l: p.scrollLeft, t: p.scrollTop };
     p.classList.add("grabbing"); p.setPointerCapture(e.pointerId);
   });
-  $("grid").addEventListener("pointermove", (e) => {
+  $("rate-area").addEventListener("pointermove", (e) => {
     if (drag) { drag.p.scrollLeft = drag.l - (e.clientX - drag.x); drag.p.scrollTop = drag.t - (e.clientY - drag.y); return; }
     const card = e.target.closest(".card.wiping"), f = card?.querySelector(".bf");
     if (f) { const r = f.getBoundingClientRect(); f.style.setProperty("--x", `${Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100))}%`); }
   });
   const endDrag = () => { if (drag) drag.p.classList.remove("grabbing"); drag = null; };
-  $("grid").addEventListener("pointerup", endDrag);
-  $("grid").addEventListener("pointercancel", endDrag);
+  $("rate-area").addEventListener("pointerup", endDrag);
+  $("rate-area").addEventListener("pointercancel", endDrag);
   $("save").addEventListener("click", async () => {
     const rows = [...$("grid").querySelectorAll("[data-out]")].map((c) => {
       const o = shown[Number(c.dataset.out)], v = c.querySelector("input[type=radio]:checked");
@@ -435,6 +447,10 @@
   });
   $("pick").addEventListener("change", () => open($("pick").value));
   document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => { mode = b.dataset.mode; store("rateMode", mode); draw(); }));
+
+  // the pinned original sits under the top bar and the view bar, whatever their height (they wrap in a narrow window)
+  new ResizeObserver(() => document.body.style.setProperty("--top-h", `${document.querySelector(".rp-top").offsetHeight}px`)).observe(document.querySelector(".rp-top"));
+  new ResizeObserver(() => document.body.style.setProperty("--vb-h", `${document.querySelector(".viewbar").offsetHeight + 8}px`)).observe(document.querySelector(".viewbar"));
 
   // ------------------------------------------------------------------ People vs Claude
   async function loadRatings() { ratings = await (await fetch("/api/ratings")).json(); }
