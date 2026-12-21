@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ranking · Vector Evaluator</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  /* the side panel's Ranking, with room: the same rows (style.css), wider, the options in a bar */
+  .rp-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+  .rp-top .brand { font-weight: 700; font-size: 15px; }
+  .rp-top .grow { flex: 1; }
+  .rk-page { max-width: 1000px; margin: 0 auto; padding: 20px 24px 48px; }
+  .rk-page h1 { font-size: 24px; letter-spacing: -0.02em; margin: 4px 0 2px; }
+  .rk-page .lead { color: var(--muted); margin: 0 0 14px; max-width: 760px; line-height: 1.5; }
+  .rk-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 0 0 6px; }
+  .rk-bar label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .rk-page .rank-list { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px 18px; }
+  .rk-page .rk-row:first-child { border-top: 0; }
+  .rk-page .rk-score i { width: 160px; }
+  .rk-page .rk-score b { font-size: 18px; min-width: 32px; }
+  .rk-page .rk-name b { font-size: 14px; }
+  .rk-page .rk-parts { font-size: 12px; }
+  .rk-gone { padding: 40px; text-align: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<nav class="rp-top">
+  <span class="brand">Vector Evaluator</span><span class="muted">Ranking</span>
+  <span class="grow"></span>
+  <span class="muted small" id="live"></span>
+</nav>
+<main class="rk-page">
+  <h1 id="title">Ranking</h1>
+  <p class="lead">How each method did on the imported image, best first, on one combined score: <b>Accuracy</b> 50%
+    (Vector Metrics), <b>Visual</b> 30% (Claude's blind look) and <b>Editability</b> 20% (the recolor test); 100 = no
+    issues, 80 = minor, 50 = major, 0 = unusable; within 2 points is a tie. Vectorizer.AI is the benchmark, under the
+    line. Click a result for why it fails and to type your own score. This tab follows the evaluator live.</p>
+  <div class="rk-bar">
+    <div class="seg" id="show" role="group" aria-label="Background">
+      <button type="button" data-show="both" aria-pressed="true">Both</button>
+      <button type="button" data-show="removed" aria-pressed="false">Background removed</button>
+      <button type="button" data-show="preserved" aria-pressed="false">Background kept</button>
+    </div>
+    <label title="Also list the methods that gave no result: an error, a time-out, a rejection, or not back yet"><input type="checkbox" id="empty"> Methods with no result</label>
+  </div>
+  <p class="muted small rk-status" id="status"></p>
+  <ol class="rank-list" id="list"></ol>
+</main>
+<script>
+  // The evaluator's Ranking in a tab of its own: drawn by the evaluator tab that opened it (rankView in app.js), with this
+  // tab's own options, and drawn again whenever its scores change ("rankchange"). Rows open and typed scores go to it.
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  let show = "both", empty = false;
+  try { show = ["both", "removed", "preserved"].includes(localStorage.getItem("rankShow")) ? localStorage.getItem("rankShow") : "both"; empty = localStorage.getItem("rankEmpty") === "1"; } catch {}
+  const app = () => (window.opener && !window.opener.closed && typeof window.opener.rankView === "function" ? window.opener : null);
+  let tied = null, tiedDoc = null; // (the evaluator page this tab listens to: a reload there is a new document)
+
+  function draw() {
+    const a = app();
+    if (!a) {
+      $("title").textContent = "Ranking";
+      $("status").textContent = "";
+      $("live").textContent = "";
+      $("list").innerHTML = '<li class="rk-gone">The evaluator tab that opened this is closed or reloading. Open the Ranking again from it (Ranking → Open in a new tab).</li>';
+      return;
+    }
+    const list = $("list");
+    const focus = list.contains(document.activeElement) && document.activeElement.dataset.k ? [document.activeElement.dataset.id, document.activeElement.dataset.k] : null;
+    const v = a.rankView({ show, empty });
+    $("title").textContent = v.image ? `Ranking for ${v.image}` : "Ranking";
+    document.title = v.image ? `Ranking: ${v.image} · Vector Evaluator` : "Ranking · Vector Evaluator";
+    $("status").innerHTML = v.status;
+    list.innerHTML = v.html;
+    $("live").textContent = `Live · ${new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+    if (focus) list.querySelector(`input[data-id="${focus[0]}"][data-k="${focus[1]}"]`)?.focus();
+    const tech = document.body.classList.contains("why-tech-on");
+    list.querySelectorAll(".why-switch button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.tech === "1") === tech)));
+  }
+  // listen to the evaluator page (again after it reloads: checked every 2 s)
+  function tie() {
+    const a = app();
+    if (a && a.document === tiedDoc) return;
+    try { tied?.removeEventListener("rankchange", draw); } catch {}
+    tied = a;
+    tiedDoc = a ? a.document : null;
+    a?.addEventListener("rankchange", draw);
+    draw();
+  }
+  setInterval(tie, 2000);
+  window.addEventListener("pagehide", () => { try { tied?.removeEventListener("rankchange", draw); } catch {} });
+
+  const pressShow = () => $("show").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.show === show)));
+  $("show").addEventListener("click", (e) => { const b = e.target.closest("[data-show]"); if (!b) return; show = b.dataset.show; pressShow(); draw(); });
+  $("empty").addEventListener("change", (e) => { empty = e.target.checked; draw(); });
+  $("list").addEventListener("click", (e) => {
+    const top = e.target.closest(".rk-top");
+    if (top) return app()?.rankToggle(top.dataset.id);
+    const t = e.target.closest(".why-switch button");
+    if (t) { document.body.classList.toggle("why-tech-on", t.dataset.tech === "1"); try { localStorage.setItem("whyTech", t.dataset.tech); } catch {} draw(); }
+  });
+  $("list").addEventListener("keydown", (e) => { const top = e.target.closest(".rk-top"); if (top && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); app()?.rankToggle(top.dataset.id); } });
+  $("list").addEventListener("input", (e) => e.target.dataset.k && app()?.rankType(e.target.dataset.id, e.target.dataset.k, e.target.value, false));
+  $("list").addEventListener("change", (e) => { if (e.target.dataset.k) setTimeout(() => app()?.rankType(e.target.dataset.id, e.target.dataset.k, e.target.value, true)); });
+
+  try { document.body.classList.toggle("why-tech-on", localStorage.getItem("whyTech") === "1"); } catch {}
+  $("empty").checked = empty;
+  pressShow();
+  tie();
+</script>
+</body>
+</html>

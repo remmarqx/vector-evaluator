@@ -327,6 +327,9 @@ body.ranking .layout { margin-right: 340px; }
 .rk-about p:last-child { margin: 0; }
 .rk-status:empty { display: none; }
 .rk-show { display: flex; margin: 8px 0 2px; }
+.rk-opts { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 2px; font-size: 11px; color: var(--muted); }
+.rk-opts label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.rk-hidden { padding: 10px 0; border-top: 1px solid var(--line); line-height: 1.5; }
 .rk-show button { flex: 1; }
 #rank-open[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 @media (max-width: 900px) {

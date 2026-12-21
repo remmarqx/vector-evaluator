@@ -1069,8 +1069,9 @@ const TIE = 2; // (points: this close or closer is a tie, as in BP-3)
 const ANCHOR = [0, 25, 50, 80, 100]; // (a 1-5 rating on the sheet's 0-100 anchors; halves fall between)
 const anchored = (x) => { const i = Math.min(3, Math.floor(x - 1)); return Math.round(ANCHOR[i] + (ANCHOR[i + 1] - ANCHOR[i]) * (x - 1 - i)); };
 // (why: results whose details are open; show: the background(s) the list shows, "both", "removed" or "preserved")
-const rank = { open: false, mode: "removed", typed: {}, why: new Set(), show: "both" };
-try { const v = localStorage.getItem("rankShow"); if (["both", "removed", "preserved"].includes(v)) rank.show = v; } catch {}
+// (empty: list the methods with no result too)
+const rank = { open: false, mode: "removed", typed: {}, why: new Set(), show: "both", empty: false };
+try { const v = localStorage.getItem("rankShow"); if (["both", "removed", "preserved"].includes(v)) rank.show = v; rank.empty = localStorage.getItem("rankEmpty") === "1"; } catch {}
 /** a new image: its typed scores and open details start over */
 function newRank() {
   rank.typed = {};
@@ -1092,28 +1093,29 @@ function rankRows(bench = false, mode = rank.mode, ran = false) {
 /** the Ranking panel: both modes in one list, best first (Vexel's ranking, cut to what a side panel needs: a place badge,
  *  the name with its mode, one bar for the combined score); a row opens for its three scores' details, why it fails and
  *  a typed score */
-function renderRank() {
-  if (!rank.open) return;
-  const list = $("rank-list");
-  // (scores arrive while someone types: keep their place in the field they're in, wherever its row moves)
-  const a = list.contains(document.activeElement) && document.activeElement.dataset.k ? [document.activeElement.dataset.id, document.activeElement.dataset.k] : null;
+/** the Ranking's list, for the side panel and for its own tab (ranking.html): show "both" | "removed" | "preserved";
+ *  empty: list the methods with no result (an error, a time-out, a rejection, or not back yet) too -> { image, status,
+ *  html, hidden: how many were left out } */
+function rankView({ show = rank.show, empty = rank.empty } = {}) {
   const ai = state.ai;
-  $("rank-status").innerHTML = !state.img ? "" : ai?.status === "running" ? "Claude is reviewing the results now (a minute or two): Visual fills in after."
+  const status = !state.img ? "" : ai?.status === "running" ? "Claude is reviewing the results now (a minute or two): Visual fills in after."
     : ai?.status === "error" ? `<span class="fail">Claude's review failed: ${esc(ai.error)}</span>` : !ai ? "Visual fills in once every engine has finished and Claude has looked." : "";
-  if (!state.img) return (list.innerHTML = '<li class="muted small">Import an image to rank its results.</li>');
-  const shownModes = MODES.filter((m) => rank.show === "both" || m.id === rank.show);
-  const rows = shownModes.flatMap((m) => rankRows(false, m.id)).sort((x, y) => (y.c ?? -1) - (x.c ?? -1) || x.label.localeCompare(y.label) || x.mode.localeCompare(y.mode));
+  if (!state.img) return { image: "", status, html: '<li class="muted small">Import an image to rank its results.</li>', hidden: 0 };
+  const shownModes = MODES.filter((m) => show === "both" || m.id === show);
+  const all = shownModes.flatMap((m) => rankRows(false, m.id)).sort((x, y) => (y.c ?? -1) - (x.c ?? -1) || x.label.localeCompare(y.label) || x.mode.localeCompare(y.mode));
+  const rows = empty ? all : all.filter((r) => r.has), bench = shownModes.flatMap((m) => rankRows(true, m.id)).filter((r) => empty || r.has);
+  const hidden = all.length - rows.length;
   let place = 0, prev = null;
-  list.innerHTML = rows.map((row) => {
+  const html = rows.map((row) => {
     const tie = row.c != null && prev != null && prev - row.c <= TIE; // (a tie shares the place above)
     if (row.c != null) (place = tie ? place : place + 1), (prev = row.c);
     return rowHTML(row, row.c == null ? null : place, tie);
   }).join("") +
     // the benchmark: scored the same way, never ranked among the methods
-    shownModes.flatMap((m) => rankRows(true, m.id)).map((row) => rowHTML(row, null, false, true)).join("");
-  if (a) list.querySelector(`input[data-id="${a[0]}"][data-k="${a[1]}"]`)?.focus();
-  const tech = document.body.classList.contains("why-tech-on");
-  list.querySelectorAll(".why-switch button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.tech === "1") === tech)));
+    bench.map((row) => rowHTML(row, null, false, true)).join("") +
+    (hidden ? `<li class="rk-hidden muted small">${hidden} result${hidden === 1 ? "" : "s"} with none to rank left out (an error, a time-out, a rejection, or not back yet): tick <b>Methods with no result</b> to list ${hidden === 1 ? "it" : "them"}.</li>` : "") +
+    (!rows.length && !hidden ? '<li class="muted small">No results yet.</li>' : "");
+  return { image: state.name, status, html, hidden };
   function rowHTML(row, place, tie, bench = false) {
     const open = rank.why.has(row.id), name = esc(row.e.name);
     const missing = !row.has ? "no result" : row.a == null ? "needs accuracy" : row.v == null ? "needs visual" : row.ed == null ? "needs editability" : "";
@@ -1139,6 +1141,26 @@ function renderRank() {
       `</li>`;
   }
 }
+function renderRank() {
+  dispatchEvent(new Event("rankchange")); // (the Ranking in its own tab redraws too)
+  if (!rank.open) return;
+  const list = $("rank-list");
+  // (scores arrive while someone types: keep their place in the field they're in, wherever its row moves)
+  const a = list.contains(document.activeElement) && document.activeElement.dataset.k ? [document.activeElement.dataset.id, document.activeElement.dataset.k] : null;
+  const v = rankView();
+  $("rank-status").innerHTML = v.status;
+  list.innerHTML = v.html;
+  if (a) list.querySelector(`input[data-id="${a[0]}"][data-k="${a[1]}"]`)?.focus();
+  const tech = document.body.classList.contains("why-tech-on");
+  list.querySelectorAll(".why-switch button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.tech === "1") === tech)));
+}
+/** for the Ranking's own tab: open or shut a row's details; keep a typed score (done: leaving the field, re-rank) */
+function rankToggle(id) { rank.why.has(id) ? rank.why.delete(id) : rank.why.add(id); renderRank(); }
+function rankType(id, k, value, done) {
+  const n = value === "" ? null : Math.max(0, Math.min(100, Math.round(Number(value))));
+  (rank.typed[id] ||= {})[k] = Number.isFinite(n) ? n : null;
+  if (done) renderRank();
+}
 const MODE_TAG = { removed: "Removed", preserved: "Kept" };
 function openRank(on) {
   rank.open = on;
@@ -1160,6 +1182,10 @@ const showRank = (v) => {
 };
 $("rank-show").addEventListener("click", (e) => { const b = e.target.closest("[data-show]"); if (b) showRank(b.dataset.show); });
 $("rank-show").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.show === rank.show)));
+// methods with no result: left out unless asked for (remembered); the whole Ranking in its own tab, live
+$("rank-empty").checked = rank.empty;
+$("rank-empty").addEventListener("change", (e) => { rank.empty = e.target.checked; try { localStorage.setItem("rankEmpty", rank.empty ? "1" : "0"); } catch {} renderRank(); });
+$("rank-tab").addEventListener("click", () => window.open("ranking.html", "vector-evaluator-ranking")); // (a named tab: opened again, it's the same one)
 // the ⓘ: how the ranking works, shut by a second click, Escape or a click elsewhere
 const about = (on) => { $("rank-about").hidden = !on; $("rank-info").setAttribute("aria-expanded", String(on)); };
 $("rank-info").addEventListener("click", () => about($("rank-about").hidden));

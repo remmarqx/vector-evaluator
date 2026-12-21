@@ -177,7 +177,11 @@ results on the team's Ranking Criterias sheet: **combined = 0.50 × Accuracy to 
 panel needs: a place badge (1 gold, 2 silver, 3 bronze), the name with its tags, and a bar with the combined score, and
 under it the three scores. A **Both | Removed | Kept** switch under the title shows both modes in one list (each
 result tagged **Removed**, background taken out, or **Kept**, each scored against the matching original), or one of
-them, with places counted within what's shown; it's remembered in this browser. A combined score shows only once all three are in; scores within
+them, with places counted within what's shown; it's remembered in this browser. By default it lists only the results
+there are: a method with none (an error, a time-out, a rejection, or not back yet) is left out, with a line saying how
+many; **Methods with no result** lists them too. **Open in a new tab ↗** shows the whole Ranking in a page of its own
+(`ranking.html`), with the same rows and options and more room: it follows the evaluator live, its rows open and its
+typed scores count in the evaluator, and it picks the evaluator up again after a reload. A combined score shows only once all three are in; scores within
 2 points share a place (`2=`). Click a result (or Enter) for its details: why it fails, the editability test, and the
 boxes for your own scores.
 
