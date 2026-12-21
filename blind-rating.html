@@ -27,9 +27,39 @@
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
   .card.orig { border-color: var(--accent); }
   .card.done { border-color: var(--ok); }
-  .pic { aspect-ratio: 1; display: grid; place-items: center; border-radius: 8px; overflow: hidden;
-    background: repeating-conic-gradient(var(--check, #e9ecef) 0 25%, transparent 0 50%) 0 0 / 16px 16px; cursor: zoom-in; }
-  .pic img { max-width: 100%; max-height: 100%; }
+  /* each picture as the evaluator's canvas: Checker / Wireframe / Light / Dark, magnified and panned together, Diff, Wipe */
+  .pic { aspect-ratio: 1; border-radius: 8px; overflow: hidden; position: relative; scrollbar-width: none; }
+  .pic::-webkit-scrollbar { display: none; }
+  .rv-checker .pic { background: var(--stage) conic-gradient(var(--check) 25%, transparent 0 50%, var(--check) 0 75%, transparent 0) 0 0 / 16px 16px; }
+  .rv-wireframe .pic, .rv-light .pic { background: #ffffff; }
+  .rv-dark .pic { background: #0e0f12; }
+  .br-zoomed .pic { overflow: auto; cursor: grab; }
+  .br-zoomed .pic.grabbing { cursor: grabbing; }
+  .bf { position: relative; width: calc(var(--zoom, 1) * 100%); height: calc(var(--zoom, 1) * 100%); }
+  .bf > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; user-select: none; }
+  .bf .bw, .bf .bp, .bf .bd { opacity: 0; }
+  .bf .bd { image-rendering: pixelated; }
+  .rv-wireframe .bf .bw { opacity: 1; }
+  .rv-wireframe .bf .bw + .ba, .rv-wireframe .bf .ba.has-bw { opacity: 0; }
+  .card.wiping .bf .bp { opacity: 1; clip-path: inset(0 calc(100% - var(--x, 50%)) 0 0); }
+  .bwl { display: none; position: absolute; top: 0; bottom: 0; left: var(--x, 50%); width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
+  .card.wiping .bwl { display: block; }
+  .card.wiping .pic { cursor: ew-resize; }
+  .card.diffing .bf .bd[src] { opacity: 1; }
+  .card.diffing .bf .ba, .card.diffing .bf .bw { opacity: 0.25 !important; }
+  .btools { display: flex; gap: 6px; }
+  .btools .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .bdk { display: none; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); }
+  .card.diffing .bdk:not(:empty) { display: flex; }
+  .bdk i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .viewbar { position: sticky; top: 49px; z-index: 2; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; margin: 0 0 8px; background: var(--bg, #f6f7f9); }
+  #views button { display: inline-flex; align-items: center; gap: 5px; }
+  .zoom-wrap { position: relative; }
+  .zoom-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 250px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); font-size: 11px; }
+  .zoom-pop[hidden] { display: none; }
+  .zoom-pop-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; color: var(--muted); }
+  .zoom-pop-head output { font-size: 14px; font-weight: 600; color: var(--fg); }
+  .zoom-pop input { width: 100%; accent-color: var(--accent); }
   .card-top { display: flex; align-items: baseline; gap: 8px; }
   .card-top .letter { font-size: 18px; font-weight: 700; }
   .stars { display: flex; gap: 4px; border: 0; padding: 0; margin: 0; }
@@ -56,12 +86,9 @@
   th { font-size: 12px; color: var(--muted); font-weight: 600; }
   td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .gone { padding: 40px; text-align: center; color: var(--muted); }
-  dialog.zoom { border: 0; border-radius: 12px; padding: 12px; max-width: 92vw; }
-  dialog.zoom img { max-width: 88vw; max-height: 82vh; display: block; background: repeating-conic-gradient(#e9ecef 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
-  dialog.zoom::backdrop { background: rgba(0, 0, 0, 0.5); }
 </style>
 </head>
-<body>
+<body class="rv-checker">
 <header class="rp-top">
   <span class="brand">Vector Evaluator</span>
   <div class="seg" role="group" aria-label="View"><button type="button" data-view="rate" aria-pressed="true">Rate</button><button type="button" data-view="agree" aria-pressed="false">People vs Claude</button></div>
@@ -85,6 +112,19 @@
     <div class="scale" aria-label="The rating scale">
       <div><b>5</b>As good as a professional redraw</div><div><b>4</b>Small flaws you'd only spot up close</div>
       <div><b>3</b>Noticeable flaws, but acceptable</div><div><b>2</b>Clear flaws: needs fixing</div><div><b>1</b>Unusable</div>
+    </div>
+    <div class="viewbar" aria-label="How the pictures are shown">
+      <div class="seg" id="views" role="group" aria-label="Picture background">
+        <button type="button" data-bg="checker" data-pair="checker wireframe" aria-pressed="true"></button><button type="button" data-bg="light" data-pair="light dark" aria-pressed="false"></button>
+      </div>
+      <div class="zoom-wrap">
+        <div class="seg" id="zooms" role="group" aria-label="Magnify">
+          <button type="button" data-z="1" aria-pressed="true">100%</button><button type="button" data-z="2" aria-pressed="false">200%</button><button type="button" data-z="3.5" aria-pressed="false">350%</button><button type="button" id="zoom-more" aria-expanded="false" aria-controls="zoom-pop" title="Any magnification up to 1600%">+</button>
+        </div>
+        <div class="zoom-pop" id="zoom-pop" hidden><div class="zoom-pop-head"><span>Magnify</span><output id="zoom-val">100%</output></div>
+          <input type="range" id="zoom-range" min="100" max="1600" step="10" value="100" aria-label="Magnification, percent"></div>
+      </div>
+      <span class="muted small">Magnified: drag a picture to move around; every picture follows. Each result has <b>Diff</b> and <b>Wipe</b>.</span>
     </div>
     <div class="grid" id="grid"></div>
     <p class="gone" id="r-gone" hidden></p>
@@ -110,7 +150,6 @@
       <table><thead><tr><th>Image</th><th>Method</th><th>Person</th><th class="n">People</th><th class="n">Claude</th><th></th></tr></thead><tbody id="a-worst"></tbody></table></section>
   </section>
 </main>
-<dialog class="zoom" id="zoom"><img alt=""><form method="dialog"><button class="btn small" style="margin-top:8px">Close</button></form></dialog>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -170,15 +209,19 @@
     if (!outs.length) { $("grid").innerHTML = ""; $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "This image's report has no pictures of its results in this mode."; return; }
     $("r-gone").hidden = true;
     const done = new Map(mine(report.id).map((r) => [r.output, r]));
+    urls.forEach((u) => URL.revokeObjectURL(u)); urls = [];
     shown = shuffled(outs, `${rater()}|${report.id}|${mode}`); // (cards carry their place in this list, never a method's id)
     const revealed = shown.every((o) => done.has(o.id));
     $("grid").innerHTML = `<div class="card orig"><div class="card-top"><span class="letter">Original</span><span class="muted">${esc(d.image)}</span></div>` +
-      `<div class="pic" data-zoom><img src="${d.original}" alt="The original"></div><p class="muted small">Compare each result with this. Click a picture to see it larger.</p></div>` +
+      `<div class="pic"><div class="bf"><img class="ba" src="${d.originalFull || d.original}" alt="The original"></div></div>` +
+      `<p class="muted small">Compare each result with this.${d.originalFull ? "" : " (This report kept the original at 400 px only, so it blurs when magnified; reports from now on keep it full size.)"}</p></div>` +
       shown.map((o, i) => {
         const L = String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : ""), r = done.get(o.id), c = o.claude?.rating ?? null;
         const dif = r && c != null ? r.rating - c : null, cls = dif == null ? "" : Math.abs(dif) <= 0.5 ? "diff-0" : Math.abs(dif) <= 1 ? "diff-1" : "diff-2";
         return `<div class="card${r ? " done" : ""}" data-out="${i}"><div class="card-top"><span class="letter">${L}</span></div>` +
-          `<div class="pic" data-zoom><img src="${o.picture}" alt="Result ${L}"></div>` +
+          `<div class="pic"><div class="bf">${pics(o, L)}<img class="bp" src="${d.originalFull || d.original}" alt=""><img class="bd" alt=""><div class="bwl"></div></div></div>` +
+          `<div class="btools"><button class="btn small" type="button" data-tool="diff" aria-pressed="false" title="Difference map: where and how it differs from the original">Diff</button>` +
+          `<button class="btn small" type="button" data-tool="wipe" aria-pressed="false" title="Move across the picture to compare with the original">Wipe</button></div><div class="bdk" role="status"></div>` +
           `<fieldset class="stars"><legend>Your rating for result ${L}</legend>${[1, 2, 3, 4, 5].map((n) =>
             `<label><input type="radio" name="r-${i}" value="${n}"${r?.rating === n ? " checked" : ""}><span>${n}</span></label>`).join("")}</fieldset>` +
           `<label class="chk"><input type="checkbox" data-k="different"${r && !r.sameLogo ? " checked" : ""}> Could pass for a different logo</label>` +
@@ -187,6 +230,7 @@
       }).join("");
     $("save-bar").hidden = false;
     count();
+    applyZoom();
   }
   function count() {
     const cards = [...$("grid").querySelectorAll("[data-out]")], n = cards.filter((c) => c.querySelector("input[type=radio]:checked")).length;
@@ -195,7 +239,183 @@
     $("save-note").textContent = `${n} of ${cards.length} rated${n < cards.length ? " · the names are shown once every result here is rated" : ""}`;
   }
   $("grid").addEventListener("change", count);
-  $("grid").addEventListener("click", (e) => { const p = e.target.closest("[data-zoom]"); if (p) { $("zoom").querySelector("img").src = p.querySelector("img").src; $("zoom").showModal(); } });
+  $("grid").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tool]");
+    if (!b) return;
+    const card = b.closest(".card"), on = b.getAttribute("aria-pressed") !== "true";
+    b.setAttribute("aria-pressed", String(on));
+    card.classList.toggle(b.dataset.tool === "diff" ? "diffing" : "wiping", on);
+    if (b.dataset.tool === "diff" && on) diffOf(card).catch((err) => (card.querySelector(".bdk").textContent = `The difference map couldn't be made: ${err.message}`));
+  });
+
+  // ------------------------------------------------------------------ the pictures (as the evaluator shows them)
+  let urls = [];
+  /** an output's vector, cleaned of anything that could name its tool (comments, metadata, titles), as a picture, and its
+   *  Wireframe: outlines and a dot on each vector point (no count: point counts would give the method away) */
+  function pics(o, L) {
+    if (!o.svg) return `<img class="ba" src="${o.picture}" alt="Result ${L}">`;
+    const doc = new DOMParser().parseFromString(o.svg, "image/svg+xml"), root = doc.documentElement;
+    if (root.querySelector("parsererror")) return `<img class="ba" src="${o.picture}" alt="Result ${L}">`;
+    const walk = doc.createTreeWalker(root, NodeFilter.SHOW_COMMENT), dead = [];
+    while (walk.nextNode()) dead.push(walk.currentNode);
+    dead.concat([...root.querySelectorAll("metadata, title, desc, script")]).forEach((n) => n.remove());
+    const url = (svg) => (urls.push(URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }))), urls.at(-1));
+    const art = url(new XMLSerializer().serializeToString(root));
+    const NS = "http://www.w3.org/2000/svg";
+    for (const path of [...root.querySelectorAll("path")]) {
+      const pts = anchors(path.getAttribute("d") || "");
+      if (!pts.length) continue;
+      const dots = doc.createElementNS(NS, "path");
+      dots.setAttribute("d", pts.map(([x, y]) => `M${x} ${y}h0`).join(""));
+      dots.setAttribute("class", "pts-dots");
+      if (path.getAttribute("transform")) dots.setAttribute("transform", path.getAttribute("transform"));
+      path.after(dots);
+    }
+    const style = doc.createElementNS(NS, "style");
+    style.textContent = `*:not(.pts-dots){fill:none!important;stroke:#2563eb!important;stroke-width:1px!important;vector-effect:non-scaling-stroke}` +
+      `.pts-dots{fill:none!important;stroke:#e11d48!important;stroke-width:3.5px!important;stroke-linecap:round!important;vector-effect:non-scaling-stroke}`;
+    root.prepend(style);
+    return `<img class="bw" src="${url(new XMLSerializer().serializeToString(root))}" alt=""><img class="ba has-bw" src="${art}" alt="Result ${L}">`;
+  }
+  /** a path's vector points (as the evaluator counts them: where each segment ends; a closed shape's start once) */
+  function anchors(d) {
+    const t = d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g) || [], out = [];
+    const N = { m: 2, l: 2, t: 2, h: 1, v: 1, c: 6, s: 4, q: 4, a: 7 };
+    let i = 0, cmd = "", x = 0, y = 0, sx = 0, sy = 0, start = 0;
+    while (i < t.length) {
+      if (/^[a-zA-Z]$/.test(t[i])) cmd = t[i++];
+      const lc = cmd.toLowerCase(), rel = cmd === lc;
+      if (lc === "z") {
+        const last = out[out.length - 1];
+        if (out.length - start > 1 && Math.abs(last[0] - sx) < 1e-6 && Math.abs(last[1] - sy) < 1e-6) out.pop();
+        [x, y, start, cmd] = [sx, sy, out.length, ""];
+        continue;
+      }
+      const n = N[lc];
+      if (!n) { i++; continue; }
+      const a = t.slice(i, i + n).map(Number);
+      if (a.length < n) break;
+      i += n;
+      if (lc === "h") x = (rel ? x : 0) + a[0];
+      else if (lc === "v") y = (rel ? y : 0) + a[0];
+      else [x, y] = [(rel ? x : 0) + a[n - 2], (rel ? y : 0) + a[n - 1]];
+      if (lc === "m") { start = out.length; [sx, sy] = [x, y]; cmd = rel ? "l" : "L"; }
+      out.push([x, y]);
+    }
+    return out;
+  }
+  console.assert(anchors("M0 0L10 0L10 10L0 10L0 0Z").length === 4 && anchors("m0 0 l1 1-1e-4 2 3 4").length === 4, "anchors");
+
+  /** the difference map, as the evaluator colors it: missing (in the original, not the result), extra (the other way),
+   *  a different color, or an edge off by a pixel or less. Background removed: the original's background (its corners'
+   *  color) counts as empty, as the result's does */
+  const KIND = { missing: [37, 99, 235], extra: [219, 39, 119], color: [245, 158, 11], edge: [100, 116, 139] };
+  const NAMES = { missing: "Missing", extra: "Extra", color: "Different color", edge: "Edge off by ≤ 1 px" };
+  const loadImg = (src) => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error("a picture didn't load")); im.src = src; });
+  async function diffOf(card) {
+    const img = card.querySelector(".bd");
+    if (img.getAttribute("src")) return;
+    const orig = await loadImg(card.querySelector(".bp").src), out = await loadImg(card.querySelector(".ba").src);
+    const w = orig.naturalWidth, h = orig.naturalHeight, n = w * h;
+    const px = (im) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; };
+    const S = px(orig), R = px(out);
+    const ink = (D, i) => D[4 * i + 3] > 128;
+    let bg = null; // (the original's background, for Background removed: its four corners, if they agree and are solid)
+    if (mode === "removed") {
+      const cs = [0, w - 1, (h - 1) * w, n - 1].map((i) => [S[4 * i], S[4 * i + 1], S[4 * i + 2], S[4 * i + 3]]);
+      if (cs.every((c) => c[3] > 250 && Math.abs(c[0] - cs[0][0]) + Math.abs(c[1] - cs[0][1]) + Math.abs(c[2] - cs[0][2]) < 30)) bg = cs[0];
+    }
+    const srcInk = new Uint8Array(n), outInk = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      srcInk[i] = ink(S, i) && !(bg && Math.abs(S[4 * i] - bg[0]) + Math.abs(S[4 * i + 1] - bg[1]) + Math.abs(S[4 * i + 2] - bg[2]) < 30) ? 1 : 0;
+      outInk[i] = ink(R, i) ? 1 : 0;
+    }
+    const same = (A, Ai, j, B, Bi, i) => Ai[j] === Bi[i] && (!Ai[j] || Math.abs(A[4 * j] - B[4 * i]) + Math.abs(A[4 * j + 1] - B[4 * i + 1]) + Math.abs(A[4 * j + 2] - B[4 * i + 2]) < 45);
+    const near = (A, Ai, B, Bi, i) => { // (is B's pixel i matched within 1 px in A?)
+      const x = i % w, y = (i / w) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx >= 0 && yy >= 0 && xx < w && yy < h && same(A, Ai, yy * w + xx, B, Bi, i)) return true;
+      }
+      return false;
+    };
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const g = c.getContext("2d"), di = g.createImageData(w, h), parts = { missing: 0, extra: 0, color: 0, edge: 0 };
+    for (let i = 0; i < n; i++) {
+      if (same(S, srcInk, i, R, outInk, i)) continue;
+      const k = near(R, outInk, S, srcInk, i) && near(S, srcInk, R, outInk, i) ? "edge" : srcInk[i] && !outInk[i] ? "missing" : !srcInk[i] && outInk[i] ? "extra" : "color";
+      parts[k]++;
+      di.data.set(KIND[k], 4 * i);
+      di.data[4 * i + 3] = k === "edge" ? 110 : 235;
+    }
+    g.putImageData(di, 0, 0);
+    img.src = c.toDataURL();
+    card.querySelector(".bdk").innerHTML = Object.keys(KIND).map((k) =>
+      `<span><i style="background:rgb(${KIND[k]})"></i>${NAMES[k]} ${((parts[k] / n) * 100).toFixed(1)}%</span>`).join("");
+  }
+
+  // Checker or Wireframe, Light or Dark: as in the evaluator, a click on the one in use switches it to its pair's other half
+  const VIEW_NAME = { checker: "Checker", wireframe: "Wireframe", light: "Light", dark: "Dark" };
+  const showView = (b, id) => { b.dataset.bg = id; b.innerHTML = `<i class="ico ${id === "wireframe" ? "wire" : id}"></i><span>${VIEW_NAME[id]}</span>`; };
+  function setView(id) {
+    const b = [...$("views").children].find((x) => x.dataset.pair.split(" ").includes(id));
+    showView(b, id);
+    [...$("views").children].forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    document.body.className = document.body.className.replace(/\brv-\S+/, `rv-${id}`);
+    store("rateView", id);
+  }
+  [...$("views").children].forEach((b) => showView(b, b.dataset.bg));
+  $("views").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (b) setView(b.getAttribute("aria-pressed") === "true" ? b.dataset.pair.split(" ").find((x) => x !== b.dataset.bg) : b.dataset.bg);
+  });
+  if (VIEW_NAME[store("rateView")]) setView(store("rateView"));
+
+  // magnify: every picture at the same magnification, panned together
+  let zoom = 1;
+  function applyZoom() {
+    document.body.style.setProperty("--zoom", zoom);
+    document.body.classList.toggle("br-zoomed", zoom > 1);
+    [...$("zooms").querySelectorAll("[data-z]")].forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.z) === zoom)));
+    $("zoom-range").value = Math.round(zoom * 100);
+    $("zoom-val").textContent = `${Math.round(zoom * 100)}%`;
+    requestAnimationFrame(() => syncFrom(document.querySelector(".pic"), true));
+  }
+  const setZoom = (z) => {
+    const p = document.querySelector(".pic"), cx = p ? (p.scrollLeft + p.clientWidth / 2) / p.scrollWidth : 0.5, cy = p ? (p.scrollTop + p.clientHeight / 2) / p.scrollHeight : 0.5;
+    zoom = z; applyZoom();
+    requestAnimationFrame(() => { if (p) { p.scrollLeft = cx * p.scrollWidth - p.clientWidth / 2; p.scrollTop = cy * p.scrollHeight - p.clientHeight / 2; syncFrom(p, true); } });
+  };
+  $("zooms").addEventListener("click", (e) => { const b = e.target.closest("[data-z]"); if (b) setZoom(Number(b.dataset.z)); });
+  $("zoom-more").addEventListener("click", () => { const open = $("zoom-pop").hidden; $("zoom-pop").hidden = !open; $("zoom-more").setAttribute("aria-expanded", String(open)); $("zoom-more").textContent = open ? "−" : "+"; });
+  $("zoom-range").addEventListener("input", () => setZoom(Number($("zoom-range").value) / 100));
+  document.addEventListener("click", (e) => { if (!$("zoom-pop").hidden && !e.target.closest(".zoom-wrap")) $("zoom-more").click(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("zoom-pop").hidden) $("zoom-more").click(); });
+  let syncing = false;
+  function syncFrom(p, force) {
+    if (!p || (syncing && !force)) return;
+    syncing = true;
+    const fx = p.scrollLeft / Math.max(1, p.scrollWidth - p.clientWidth), fy = p.scrollTop / Math.max(1, p.scrollHeight - p.clientHeight);
+    for (const q of document.querySelectorAll(".pic")) if (q !== p) { q.scrollLeft = fx * (q.scrollWidth - q.clientWidth); q.scrollTop = fy * (q.scrollHeight - q.clientHeight); }
+    requestAnimationFrame(() => (syncing = false));
+  }
+  $("grid").addEventListener("scroll", (e) => e.target.classList?.contains("pic") && syncFrom(e.target), true);
+  // drag to pan (magnified); Wipe follows the pointer
+  let drag = null;
+  $("grid").addEventListener("pointerdown", (e) => {
+    const p = e.target.closest(".pic");
+    if (!p || zoom <= 1 || p.closest(".card.wiping")) return;
+    drag = { p, x: e.clientX, y: e.clientY, l: p.scrollLeft, t: p.scrollTop };
+    p.classList.add("grabbing"); p.setPointerCapture(e.pointerId);
+  });
+  $("grid").addEventListener("pointermove", (e) => {
+    if (drag) { drag.p.scrollLeft = drag.l - (e.clientX - drag.x); drag.p.scrollTop = drag.t - (e.clientY - drag.y); return; }
+    const card = e.target.closest(".card.wiping"), f = card?.querySelector(".bf");
+    if (f) { const r = f.getBoundingClientRect(); f.style.setProperty("--x", `${Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100))}%`); }
+  });
+  const endDrag = () => { if (drag) drag.p.classList.remove("grabbing"); drag = null; };
+  $("grid").addEventListener("pointerup", endDrag);
+  $("grid").addEventListener("pointercancel", endDrag);
   $("save").addEventListener("click", async () => {
     const rows = [...$("grid").querySelectorAll("[data-out]")].map((c) => {
       const o = shown[Number(c.dataset.out)], v = c.querySelector("input[type=radio]:checked");

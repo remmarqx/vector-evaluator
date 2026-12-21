@@ -15,6 +15,8 @@ const Report = (() => {
   async function collect(visuals) {
     const size = fit(MAX);
     const original = visuals ? (await paint(drawOriginal, size)).toDataURL() : null;
+    // (the original at full size, up to 1600 px: Blind rating magnifies it next to the results)
+    const originalFull = visuals ? (await paint(drawOriginal, fit(1600))).toDataURL() : null;
     const ai = state.ai?.status === "done" ? state.ai.data.results : {};
     // the Ranking, for both modes: each method's place (a tie shares the place above, as on the Ranking panel), its three
     // scores and combined score; the benchmark scored the same way, never placed
@@ -72,7 +74,7 @@ const Report = (() => {
       }
       if (r || error) outputs.push(o);
     }
-    return { image: state.name, size: [state.src.w, state.src.h], profile: state.profile, intent: state.intent, made: new Date().toISOString(), original, ranking, outputs };
+    return { image: state.name, size: [state.src.w, state.src.h], profile: state.profile, intent: state.intent, made: new Date().toISOString(), original, originalFull, ranking, outputs };
   }
 
   const css = `body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;margin:24px auto;max-width:1100px;padding:0 16px;color:#16181d}
@@ -314,7 +316,8 @@ ul{margin:4px 0;padding-left:20px}`;
           // its full report (as a single import's), recorded now; the set page keeps the original and Claude's marks only
           const full = await collect(true);
           const part = RECORD.checked ? await save(page(`Evaluator report: ${full.image}`, imageHTML(full), full), [full], "image").catch(() => null) : null;
-          reports.push({ ...full, took: Date.now() - t1, part: part?.id, outputs: full.outputs.map(({ picture, svg, spots, ...o }) => o) });
+          const { originalFull, ...kept } = full; // (the set's page keeps the small original only)
+          reports.push({ ...kept, took: Date.now() - t1, part: part?.id, outputs: full.outputs.map(({ picture, svg, spots, ...o }) => o) });
           const fails = reports.at(-1).outputs.filter((o) => o.error).length;
           mark(current, fails ? `Done (${fails} output${fails === 1 ? "" : "s"} with no result)` : "Done", "done");
         } catch (e) {

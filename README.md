@@ -264,6 +264,10 @@ Performance Analysis page:
   the biggest disagreements): the calibration Claude's blind rating needs. Ratings are kept in the reports database
   (`ratings` table, `GET`/`POST /api/ratings`), one per person and result (rating again replaces it); they change no
   report, score or Ranking. Images need their own report with pictures (imports, and set images recorded since Dec 16).
+  To look closely it has the evaluator's own tools: Checker / Wireframe and Light / Dark backgrounds, Magnify (100, 200,
+  350% or up to 1600%, every picture panned together), and Diff and Wipe on each result. Wireframe shows outlines and
+  vector points but no point count, and SVG comments and metadata are stripped, so nothing names the method. Reports keep
+  the original at full size (up to 1600 px) for this; older reports have it at 400 px, so it blurs when magnified.
 - **Set results** (`set-results.html`): a set's results at a glance, per background mode. The best method across the set
   (most 1st places, its average Combined, Accuracy, Visual and Editability), the methods by 1st places (top 5, or all),
   the 1st place on each image with its scores (click an image for its whole ranking; *Report* opens its full report), and
