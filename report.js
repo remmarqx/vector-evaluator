@@ -333,7 +333,12 @@ ul{margin:4px 0;padding-left:20px}`;
   $("rv-open").addEventListener("click", () => { const u = URL.createObjectURL(new Blob([shown.html], { type: "text/html" })); window.open(u, "_blank"); setTimeout(() => URL.revokeObjectURL(u), 60000); });
   $("rv-html").addEventListener("click", () => download(`${shown.name}.html`, new Blob([shown.html], { type: "text/html" })));
   $("rv-json").addEventListener("click", () => download(`${shown.name}.json`, new Blob([JSON.stringify(shown.data, null, 1)], { type: "application/json" })));
-  return { one, set, collect, summary, record, importing };
+  /** a recorded report's page made again from its data (kind "set": {images}; else one image's data), with the set's
+   *  summary worked out again: for repairing a report, or showing an old one in today's layout */
+  const rebuild = (data, kind) => kind === "set"
+    ? page(`Evaluator report: ${data.images.length} images`, setHTML(data.images), { images: data.images, summary: summary(data.images) })
+    : page(`Evaluator report: ${data.image}`, imageHTML(data), data);
+  return { one, set, collect, summary, record, importing, rebuild };
 })();
 
 // the Import and View report menus: one open at a time, shut by a choice, a click outside or Escape
