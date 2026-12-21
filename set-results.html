@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set results · Vector Evaluator</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  /* a set's results at a glance: who came 1st on each image and most often, their three scores, how long it took */
+  .rp-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+  .rp-top .brand { font-weight: 700; font-size: 15px; }
+  .rp-top a { text-decoration: none; }
+  .rp-top .grow { flex: 1; }
+  .rp-top select { max-width: 340px; }
+  .sr { max-width: 1180px; margin: 0 auto; padding: 22px 24px 48px; }
+  .sr h1 { font-size: 26px; letter-spacing: -0.02em; margin: 6px 0 4px; }
+  .sr h2 { font-size: 16px; margin: 0; }
+  .sr .sub, .sr .lead, .sr .note { color: var(--muted); }
+  .sr .sub { margin: 0 0 8px; }
+  .sr .lead { max-width: 900px; line-height: 1.55; margin: 0 0 14px; }
+  .sr .note { font-size: 12px; margin: 8px 0 0; }
+  .bar-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin: 0 0 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .card .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .card .big { font-size: 22px; font-weight: 700; margin: 4px 0; }
+  .card p { margin: 4px 0; color: var(--muted); }
+  .card p b { color: var(--fg); }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin: 0 0 14px; overflow: hidden; }
+  .box-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px 10px; flex-wrap: wrap; }
+  .box-head .grow { flex: 1; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 9px 12px; border-top: 1px solid var(--line); text-align: left; vertical-align: middle; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; background: var(--bg, transparent); white-space: nowrap; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sr a.btn { text-decoration: none; }
+  td.n b { font-size: 14px; }
+  .m-name b { display: block; }
+  .m-name span, .muted { color: var(--muted); font-size: 12px; }
+  .first { color: var(--ok); font-weight: 700; }
+  .img-cell { display: flex; align-items: center; gap: 10px; }
+  .img-cell img { width: 40px; height: 40px; object-fit: contain; background: var(--check); border: 1px solid var(--line); border-radius: 6px; }
+  tr.img-row { cursor: pointer; }
+  tr.img-row:hover td { background: var(--hover, rgba(0, 0, 0, 0.025)); }
+  tr.img-row .chev { display: inline-block; transition: transform 0.15s; color: var(--muted); }
+  tr.img-row[aria-expanded="true"] .chev { transform: rotate(90deg); }
+  tr.more > td { padding: 0 12px 12px 62px; background: var(--bg, transparent); }
+  tr.more table { font-size: 12px; }
+  tr.more tr.bench td { color: var(--muted); font-style: italic; }
+  .acts { white-space: nowrap; }
+  .gone { padding: 40px; text-align: center; color: var(--muted); }
+  .show-all { margin: 10px 18px 14px; }
+  /* ⓘ bubbles, as on the Reports page */
+  .tip { position: relative; display: inline-grid; place-items: center; width: 15px; height: 15px; margin-left: 4px; padding: 0; vertical-align: 1px;
+    border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--muted); font: italic 600 10px/1 Georgia, serif; cursor: help; text-transform: none; letter-spacing: 0; }
+  .tip:hover, .tip:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
+  .tip::after { content: attr(data-tip); position: absolute; z-index: 10; top: calc(100% + 6px); right: -8px; width: 260px; padding: 8px 10px;
+    background: var(--fg); color: var(--panel); border-radius: 8px; font: 400 12px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: left; white-space: normal;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.12s; }
+  .tip:hover::after, .tip:focus::after { opacity: 1; visibility: visible; }
+</style>
+</head>
+<body>
+<header class="rp-top">
+  <span class="brand">Vector Evaluator</span>
+  <label class="muted" for="pick">Set</label><select id="pick" aria-label="Which set"></select>
+  <span class="grow"></span>
+  <a class="btn small" id="full" href="#" target="_blank" rel="noopener">Open the set's full report</a>
+  <a class="btn small" href="reports.html" target="_blank" rel="noopener">All reports</a>
+</header>
+<main class="sr">
+  <h1>Set evaluation results</h1>
+  <p class="sub" id="sub">Loading…</p>
+  <p class="lead">Which method performs best on this set of images. For each image, the method placed <b>1st</b> on the
+    Ranking, with its three scores: <b>Accuracy</b> (Vector Metrics, how closely the SVG matches the original: 50%),
+    <b>Visual</b> (Claude's blind look: 30%) and <b>Editability</b> (the recolor test: 20%), and the <b>Combined</b> score
+    they make. Then which method came 1st most often across the set, and how long it all took. Click an image for its whole
+    ranking; each image has a link to its full report.</p>
+  <div id="body" hidden>
+    <div class="bar-row">
+      <div class="seg" role="group" aria-label="Background mode">
+        <button type="button" data-mode="removed" aria-pressed="true">Background removed</button><button type="button" data-mode="preserved" aria-pressed="false">Background kept</button>
+      </div>
+      <button class="tip" type="button" aria-label="What is this?" data-tip="Each method runs twice per image: once with the background removed, once with it kept. They're ranked apart, so pick which to see.">i</button>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="k">Best method across the set</div><div class="big" id="c-best"></div><p id="c-best-sub"></p><p id="c-best-scores"></p></div>
+      <div class="card"><div class="k">Time</div><div class="big" id="c-time"></div><p id="c-time-sub"></p><p id="c-slow"></p></div>
+    </div>
+    <section class="box">
+      <div class="box-head"><h2>Methods by 1st places</h2>
+        <button class="tip" type="button" aria-label="What is this?" data-tip="1st places: on how many images the method was placed 1st (methods within the tie margin share the place, so an image can have more than one). Then each method's average scores over the images it scored. Sorted by 1st places, then the average Combined score.">i</button>
+        <span class="grow"></span><span class="muted" id="lb-count"></span></div>
+      <table><thead><tr><th>#</th><th>Method</th><th class="n">1st places</th><th class="n">Combined</th><th class="n">Accuracy</th><th class="n">Visual</th><th class="n">Editability</th><th class="n">Scored</th></tr></thead>
+        <tbody id="lb"></tbody></table>
+      <button class="btn small show-all" type="button" id="lb-all" aria-expanded="false"></button>
+    </section>
+    <section class="box">
+      <div class="box-head"><h2>1st place per image</h2>
+        <button class="tip" type="button" aria-label="What is this?" data-tip="The method placed 1st on each image and its scores (0-100). Time: the whole image, from reading it to its report (Claude's review included); for sets run before this was recorded, the slowest engine's vectorizing time instead (marked ≥). Click a row for every method's place on that image.">i</button>
+        <span class="grow"></span><button class="btn small" type="button" id="expand-all">Expand all</button></div>
+      <table><thead><tr><th>Image</th><th>1st place</th><th class="n">Combined</th><th class="n">Accuracy</th><th class="n">Visual</th><th class="n">Editability</th><th class="n">Time</th><th></th></tr></thead>
+        <tbody id="imgs"></tbody></table>
+    </section>
+  </div>
+  <p class="gone" id="gone" hidden></p>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const safe = (s) => s.replace(/[^\w.-]+/g, "-"); // (as report.js names each image's section)
+  const num = (x) => (x == null ? "–" : Math.round(x));
+  const avg = (xs) => (xs = xs.filter((x) => x != null), xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const dur = (ms) => { if (ms == null) return "–"; const t = Math.round(ms / 1000); return t < 60 ? `${t} s` : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}${t >= 3600 ? "" : " min"}`; };
+  const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const DATA = /<script type="application\/json" id="evaluator-data">([\s\S]*?)<\/script>/;
+  const q = new URLSearchParams(location.search);
+  let set = null, mode = "removed", allRows = false;
+  try { mode = localStorage.getItem("setMode") === "preserved" ? "preserved" : "removed"; } catch {}
+
+  /** an image's ranking in this mode: [{place, id, engine, accuracy, visual, editability, combined, benchmark}] */
+  const rankOf = (im) => im.ranking?.[mode] || [];
+  /** an image's time: {ms, sure} (the whole image when recorded, else its slowest engine at least) */
+  const timeOf = (im) => im.took != null ? { ms: im.took, sure: true }
+    : { ms: Math.max(0, ...im.outputs.map((o) => o.ms || 0)) || null, sure: false };
+
+  function draw() {
+    document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+    const ims = set.data.images, N = ims.length;
+    // each method across the set: its 1st places and average scores
+    const by = new Map();
+    for (const im of ims) for (const r of rankOf(im)) {
+      if (r.benchmark) continue;
+      const m = by.get(r.engine) || by.set(r.engine, { name: r.engine, firsts: 0, a: [], v: [], e: [], c: [], scored: 0 }).get(r.engine);
+      if (r.place === 1) m.firsts++;
+      if (r.combined != null) { m.scored++; m.a.push(r.accuracy); m.v.push(r.visual); m.e.push(r.editability); m.c.push(r.combined); }
+    }
+    const list = [...by.values()].map((m) => ({ ...m, A: avg(m.a), V: avg(m.v), E: avg(m.e), C: avg(m.c) }))
+      .sort((x, y) => y.firsts - x.firsts || (y.C ?? -1) - (x.C ?? -1) || x.name.localeCompare(y.name));
+    const top = list[0];
+    $("c-best").textContent = top?.firsts ? top.name : "No method scored";
+    $("c-best-sub").innerHTML = top?.firsts ? `1st on <b>${top.firsts} of ${N}</b> image${N === 1 ? "" : "s"}` +
+      (list[1]?.firsts ? ` · next: ${esc(list[1].name)}, ${list[1].firsts}` : "") : "";
+    $("c-best-scores").innerHTML = top?.firsts ? `Average: Combined <b>${num(top.C)}</b> · Accuracy <b>${num(top.A)}</b> · Visual <b>${num(top.V)}</b> · Editability <b>${num(top.E)}</b>` : "";
+    const shown = allRows ? list : list.slice(0, 5);
+    $("lb").innerHTML = shown.map((m, i) => `<tr><td>${i + 1}</td><td class="m-name"><b>${esc(m.name)}</b></td>` +
+      `<td class="n">${m.firsts ? `<b class="first">${m.firsts}</b>` : "0"}</td><td class="n"><b>${num(m.C)}</b></td><td class="n">${num(m.A)}</td><td class="n">${num(m.V)}</td><td class="n">${num(m.E)}</td>` +
+      `<td class="n">${m.scored} / ${N}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">No method scored in this mode.</td></tr>`;
+    $("lb-count").textContent = `${list.length} method${list.length === 1 ? "" : "s"}`;
+    $("lb-all").hidden = list.length <= 5;
+    $("lb-all").textContent = allRows ? "Show the top 5" : `Show all ${list.length} methods`;
+    $("lb-all").setAttribute("aria-expanded", String(allRows));
+    // time
+    const times = ims.map(timeOf), sure = times.every((t) => t.sure);
+    const total = set.data.took ?? (sure ? times.reduce((a, t) => a + t.ms, 0) : null);
+    $("c-time").textContent = total != null ? `${dur(total)} for the whole set` : "Whole set: not recorded";
+    $("c-time-sub").innerHTML = sure ? `About <b>${dur(total / N)}</b> per image, from reading it to its report (Claude's review included)`
+      : `This set ran before times were recorded. Its slowest engines alone took at least <b>${dur(times.reduce((a, t) => a + (t.ms || 0), 0))}</b> (about ${dur(times.reduce((a, t) => a + (t.ms || 0), 0) / N)} per image).`;
+    const slow = ims.map((im, i) => ({ im, t: times[i] })).filter((x) => x.t.ms != null).sort((a, b) => b.t.ms - a.t.ms)[0];
+    $("c-slow").innerHTML = slow ? `Slowest image: <b>${esc(slow.im.image)}</b>, ${slow.t.sure ? "" : "≥ "}${dur(slow.t.ms)}` : "";
+    // each image
+    const open = new Set([...document.querySelectorAll('tr.img-row[aria-expanded="true"]')].map((r) => r.dataset.i));
+    $("imgs").innerHTML = ims.map((im, i) => {
+      const rk = rankOf(im), firsts = rk.filter((r) => r.place === 1 && !r.benchmark), w = firsts[0], t = times[i];
+      const link = im.part ? `/api/reports/${im.part}` : set.id ? `/api/reports/${set.id}#img-${safe(im.image)}` : null;
+      const row = `<tr class="img-row" data-i="${i}" tabindex="0" aria-expanded="${open.has(String(i))}">` +
+        `<td><div class="img-cell"><span class="chev" aria-hidden="true">›</span>${im.original ? `<img src="${im.original}" alt="">` : ""}<b>${esc(im.image)}</b></div></td>` +
+        `<td class="m-name">${w ? `<b>${firsts.map((f) => esc(f.engine)).join(" = ")}</b>${firsts.length > 1 ? "<span>tied 1st</span>" : ""}` : `<span>No method scored</span>`}</td>` +
+        `<td class="n"><b>${num(w?.combined)}</b></td><td class="n">${num(w?.accuracy)}</td><td class="n">${num(w?.visual)}</td><td class="n">${num(w?.editability)}</td>` +
+        `<td class="n" title="${t.sure ? "The whole image" : "Its slowest engine's vectorizing (the whole image wasn't timed)"}">${t.ms == null ? "–" : (t.sure ? "" : "≥ ") + dur(t.ms)}</td>` +
+        `<td class="acts">${link ? `<a class="btn small" href="${link}" target="_blank" rel="noopener" title="${im.part ? "Its full report" : "Its part of the set's report"}">Report</a>` : ""}</td></tr>`;
+      const more = `<tr class="more" data-for="${i}"${open.has(String(i)) ? "" : " hidden"}><td colspan="8"><table><thead><tr><th>Place</th><th>Method</th><th class="n">Combined</th><th class="n">Accuracy</th><th class="n">Visual</th><th class="n">Editability</th></tr></thead><tbody>` +
+        rk.map((r) => `<tr class="${r.benchmark ? "bench" : ""}"><td>${r.benchmark ? "Benchmark" : r.place == null ? "No result" : `${r.place}${r.tie ? " (tie)" : ""}`}</td><td>${esc(r.engine)}</td>` +
+          `<td class="n"><b>${num(r.combined)}</b></td><td class="n">${num(r.accuracy)}</td><td class="n">${num(r.visual)}</td><td class="n">${num(r.editability)}</td></tr>`).join("") +
+        `</tbody></table></td></tr>`;
+      return row + more;
+    }).join("");
+    $("expand-all").textContent = document.querySelectorAll('tr.img-row[aria-expanded="false"]').length ? "Expand all" : "Collapse all";
+  }
+
+  function toggle(row, on = row.getAttribute("aria-expanded") !== "true") {
+    row.setAttribute("aria-expanded", String(on));
+    document.querySelector(`tr.more[data-for="${row.dataset.i}"]`).hidden = !on;
+  }
+  $("imgs").addEventListener("click", (e) => { const r = e.target.closest("tr.img-row"); if (r && !e.target.closest("a")) toggle(r), draw(); });
+  $("imgs").addEventListener("keydown", (e) => { const r = e.target.closest("tr.img-row"); if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(r); draw(); document.querySelector(`tr.img-row[data-i="${r.dataset.i}"]`).focus(); } });
+  $("expand-all").addEventListener("click", () => { const rows = [...document.querySelectorAll("tr.img-row")], on = rows.some((r) => r.getAttribute("aria-expanded") === "false"); rows.forEach((r) => toggle(r, on)); draw(); });
+  $("lb-all").addEventListener("click", () => { allRows = !allRows; draw(); });
+  document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => { mode = b.dataset.mode; try { localStorage.setItem("setMode", mode); } catch {} draw(); }));
+  document.addEventListener("click", (e) => e.target.closest(".tip")?.focus()); // (a tap shows its bubble)
+
+  function show(s) {
+    set = s;
+    const ims = s.data.images, engines = new Set(ims.flatMap((im) => rankOf(im).filter((r) => !r.benchmark).map((r) => r.engine)));
+    $("sub").textContent = `${ims.length} image${ims.length === 1 ? "" : "s"} · ${engines.size} methods · ${s.made ? `run ${when(s.made)}` : "this session's set (not recorded)"}`;
+    $("full").hidden = !s.fullUrl;
+    if (s.fullUrl) $("full").href = s.fullUrl;
+    $("body").hidden = false; $("gone").hidden = true;
+    draw();
+  }
+  const fail = (text) => { $("body").hidden = true; $("gone").hidden = false; $("gone").textContent = text; $("sub").textContent = ""; };
+
+  async function loadSet(id, made) {
+    $("sub").textContent = "Loading…";
+    const res = await fetch(`/api/reports/${encodeURIComponent(id)}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const m = DATA.exec(await res.text());
+    if (!m) throw new Error("its data couldn't be found");
+    show({ id, made, data: JSON.parse(m[1]), fullUrl: `/api/reports/${id}` });
+  }
+
+  (async () => {
+    // this session's set, not recorded: from the evaluator that opened this tab
+    let live = null;
+    try { live = q.get("live") && window.opener?.lastSetData?.(); } catch {}
+    if (live) live = { id: null, made: null, data: live.data, fullUrl: live.id ? `/api/reports/${live.id}` : URL.createObjectURL(new Blob([live.html], { type: "text/html" })) };
+    let sets = [];
+    try { sets = (await (await fetch("/api/reports")).json()).filter((r) => r.kind === "set" && !r.archived); } catch {}
+    $("pick").innerHTML = (live ? `<option value="">This session's set (${live.data.images.length} images, not recorded)</option>` : "") +
+      sets.map((r) => `<option value="${esc(r.id)}">${esc(when(r.made))} · ${r.images.length} images</option>`).join("");
+    $("pick").addEventListener("change", () => {
+      const id = $("pick").value;
+      history.replaceState(null, "", id ? `?id=${encodeURIComponent(id)}` : "?live=1");
+      (id ? loadSet(id, sets.find((r) => r.id === id)?.made) : Promise.resolve(show(live))).catch((e) => fail(`The set couldn't be read (${e.message}).`));
+    });
+    const want = q.get("id") || (!live && sets[0]?.id);
+    if (live && !q.get("id")) return show(live);
+    if (!want) return fail("No sets yet. Run one from the evaluator's Import Image ▾ → Set of images…, then come back.");
+    $("pick").value = want;
+    await loadSet(want, sets.find((r) => r.id === want)?.made).catch((e) => fail(`The set couldn't be read (${e.message}). Is serve.py running?`));
+  })();
+})();
+</script>
+</body>
+</html>

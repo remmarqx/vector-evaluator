@@ -236,8 +236,20 @@ ul{margin:4px 0;padding-left:20px}`;
   const viewBtn = $("report-open");
   /** an import started (gen: its image) or finished (done: View report ready) */
   const viewItem = (title, sub, ready) => { viewBtn.disabled = !ready; viewBtn.innerHTML = `<b>${esc(title)}</b><span>${esc(sub)}</span>`; };
+  /** the last set's results page: a new tab, from the database (recorded) or from this page (set-results.html reads
+   *  lastSetData) */
+  let lastResults = null;
+  const resultsBtn = $("results-open");
+  function results() {
+    $("view-menu").open = false;
+    if (lastResults) window.open(lastResults.id ? `set-results.html?id=${encodeURIComponent(lastResults.id)}` : "set-results.html?live=1", "_blank");
+  }
+  resultsBtn.addEventListener("click", results);
+  document.addEventListener("click", (e) => e.target.closest("[data-results]") && results());
   function importing(done) {
     lastSet = null;
+    lastResults = null;
+    resultsBtn.hidden = true;
     viewItem("This image's report", done ? `${state.name}: scores, why results fail, Claude's review, the Ranking, pictures` : "Ready once the import is done", done);
   }
   async function one() {
@@ -289,7 +301,7 @@ ul{margin:4px 0;padding-left:20px}`;
     try {
       for (current = 0; current < files.length; current++) {
         if (stop) { for (let i = current; i < files.length; i++) mark(i, "Skipped (stopped)", "skipped"); break; }
-        const f = files[current];
+        const f = files[current], t1 = Date.now();
         list.children[current].scrollIntoView({ block: "nearest" });
         const tick = setInterval(() => {
           const g = progress();
@@ -302,7 +314,7 @@ ul{margin:4px 0;padding-left:20px}`;
           // its full report (as a single import's), recorded now; the set page keeps the original and Claude's marks only
           const full = await collect(true);
           const part = RECORD.checked ? await save(page(`Evaluator report: ${full.image}`, imageHTML(full), full), [full], "image").catch(() => null) : null;
-          reports.push({ ...full, part: part?.id, outputs: full.outputs.map(({ picture, svg, spots, ...o }) => o) });
+          reports.push({ ...full, took: Date.now() - t1, part: part?.id, outputs: full.outputs.map(({ picture, svg, spots, ...o }) => o) });
           const fails = reports.at(-1).outputs.filter((o) => o.error).length;
           mark(current, fails ? `Done (${fails} output${fails === 1 ? "" : "s"} with no result)` : "Done", "done");
         } catch (e) {
@@ -319,12 +331,15 @@ ul{margin:4px 0;padding-left:20px}`;
     }
     if (!reports.length) return void ($("file-text").textContent = `Set: none of the ${files.length} images finished, so there's no report`);
     // its report: recorded now (if Record in Reports is on), shown when View report is pressed
-    const data = { images: reports, summary: summary(reports) }, html = page(`Evaluator report: ${reports.length} images`, setHTML(reports), data);
-    let note = "Not recorded (Record in Reports was off)";
-    if (RECORD.checked) note = await save(html, reports, "set").then(() => RECORDED, (e) => `Not recorded: ${esc(e.message)}`);
+    const data = { images: reports, summary: summary(reports), started: new Date(t0).toISOString(), took: Date.now() - t0 }, html = page(`Evaluator report: ${reports.length} images`, setHTML(reports), data);
+    let note = "Not recorded (Record in Reports was off)", setId = null;
+    if (RECORD.checked) note = await save(html, reports, "set").then((m) => ((setId = m.id), RECORDED), (e) => `Not recorded: ${esc(e.message)}`);
+    lastResults = { id: setId, data, html };
     lastSet = [`Report: ${reports.length} image${reports.length === 1 ? "" : "s"}`, html, data, `evaluator-report-${reports.length}-images-${new Date().toISOString().slice(0, 10)}`, note];
     viewItem("This set's report", `${reports.length} image${reports.length === 1 ? "" : "s"}: each method across them, then each image`, true);
-    $("file-text").innerHTML = `Set: ${reports.length} of ${files.length} images done <span class="mono">· report ready${RECORD.checked ? ", recorded" : ""}</span>`;
+    $("file-text").innerHTML = `Set: ${reports.length} of ${files.length} images done <span class="mono">· report ready${RECORD.checked ? ", recorded" : ""}</span> ` +
+      `<button class="btn small" type="button" data-results>Show the results summary</button>`;
+    $("results-open").hidden = false;
   }
 
   // the report page's buttons
@@ -338,8 +353,13 @@ ul{margin:4px 0;padding-left:20px}`;
   const rebuild = (data, kind) => kind === "set"
     ? page(`Evaluator report: ${data.images.length} images`, setHTML(data.images), { images: data.images, summary: summary(data.images) })
     : page(`Evaluator report: ${data.image}`, imageHTML(data), data);
-  return { one, set, collect, summary, record, importing, rebuild };
+  /** for set-results.html: the last set's data, its report page, and its id if recorded */
+  const lastSetData = () => lastResults && { data: lastResults.data, id: lastResults.id, html: lastResults.html };
+  return { one, set, collect, summary, record, importing, rebuild, lastSetData };
 })();
+
+/** for set-results.html (window.opener.lastSetData()): a const isn't on window, a function is */
+function lastSetData() { return Report.lastSetData(); }
 
 // the Import and View report menus: one open at a time, shut by a choice, a click outside or Escape
 const importMenu = $("import-menu");

@@ -257,6 +257,12 @@ Performance Analysis page:
   click a method for its images (each with a link to its report), and **Export CSV** of the table as shown. The engine
   list has each of Vexel API's methods too (under *Vexel API*, with *All Vexel API methods*). A short intro says what the
   page is for, and an ⓘ beside each card, option and column explains it (on hover, keyboard focus or a tap).
+- **Set results** (`set-results.html`): a set's results at a glance, per background mode. The best method across the set
+  (most 1st places, its average Combined, Accuracy, Visual and Editability), the methods by 1st places (top 5, or all),
+  the 1st place on each image with its scores (click an image for its whole ranking; *Report* opens its full report), and
+  the time: the whole set and each image (sets run before Dec 21, 2026 have no times: their slowest engine's time is shown
+  as "≥"). Open it after a set from *Show the results summary* or *View report ▾ → This set's results* (an unrecorded set
+  is read from the evaluator tab), or from *Results summary* on the Reports page's Sets; a picker switches sets.
 - **Imports**: each recorded image with its date, time, how many reports (imports and sets) used it, and its best
   method and combined score.
 - **Sets**: each set with its date, time, its images (each a link to its section of the set report) and the method with
