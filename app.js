@@ -45,9 +45,9 @@ const ENGINES = [
   // apex: true (the eraser's background guess and the source's colors come from APEX classic: seconds, not 20-40 s)
   { id: "apex", name: "APEX", sub: "the Builder's flow · new engine (the Vectorizer's, 0.1.0; the Builder's default) · colors: auto · 20–40 s an image", run: apexWith("new"), apex: true, again: false }, // (again: no VM-15 re-run, it would take another 20-40 s and up to 1 GB)
   { id: "apex-classic", name: "APEX classic", sub: "the Builder's flow · classic engine (?vectorizer=classic) · colors: auto", run: apexWith("classic"), apex: true },
-  // its methods come from Vexel (GET /api/vexel-api/methods): Vexel's top methods change, so none are named here
-  { id: "vexel-api", name: "Vexel API", sub: "one of Vexel's current top methods, picked here · fresh each time · seconds an image", run: VexelApi, ownFrame: true, again: false,
-    subs: { removed: "largest shape touching all four borders removed", preserved: "as Vexel returns it" } },
+  // the Vexel API: one engine per method, from Vexel (GET /api/vexel-api/methods: its top methods change, so none are
+  // named here); this stands in until they come (vexelMethods() puts them in its place)
+  { id: "vexel-api", name: "Vexel API", sub: "Vexel's current top methods, each its own engine · fresh each time · seconds an image", group: "vexel-api", empty: "Loading Vexel's methods…" },
   { id: "vexel-v4r1", name: "Vexel v4-r1", sub: "Vexel's tracer on the v4-r1 model's enlargement · local Vexel server · about 1½ minutes per new 1000 px image with Core ML on a Mac, 6–8 on a CPU", run: VexelV4, ownFrame: true, again: false,
     subs: { removed: "largest shape touching all four borders removed", preserved: "as Vexel returns it" } },
   { id: "vexel-v5", name: "Vexel v5", sub: "vectorizer not connected" },
@@ -60,21 +60,20 @@ const MODES = [
 const ICON_WIPE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v14M5 4 2 8l3 4M11 4l3 4-3 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_DL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2 12v2h12v-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-const state = { gen: 0, name: "", file: null, vexelMethod: null, img: null, url: null, results: {}, src: null, bg: null, profile: "logo", intent: "smooth", standard: "vm" };
+const state = { gen: 0, name: "", file: null, running: new Set(), img: null, url: null, results: {}, src: null, bg: null, profile: "logo", intent: "smooth", standard: "vm" };
 
 // ---------------------------------------------------------------- the page
 const BENCH = "vectorizer-ai"; // (the benchmark: shown with the original in the sidebar, not among the methods)
 const METHODS = ENGINES.filter((e) => e.id !== BENCH);
 const engineHTML = (e, cls) => `<section class="${cls}" data-engine="${e.id}"${e.run ? "" : " data-standby"}>
-    <div class="engine-head"><h2>${e.name}</h2><span class="sub">${e.sub}</span>${
-      e.id === "vexel-api" ? '<label class="vx-pick">Method <select id="vexel-method" disabled><option>Loading…</option></select></label>' : ""}<span class="grow"></span>
+    <div class="engine-head"><h2>${e.name}</h2><span class="sub">${esc(e.sub)}</span><span class="grow"></span>
       <span class="pill${e.run ? " active" : ""}">${e.run ? "Active" : "Standby"}</span></div>
     <div class="panels">${MODES.map(
       (m) => `<figure class="panel" id="${e.id}-${m.id}">
         <header><b>${m.title}</b>${e.run ? `<span class="sub">${e.subs?.[m.id] ?? m.sub}</span>` : ""}
           ${e.run ? `<span class="tools"><button class="tool diff-btn" aria-pressed="false" disabled title="Difference map: where and how it differs from the original">Diff</button><button class="tool wipe" aria-pressed="false" disabled title="Drag across to compare with the original">${ICON_WIPE}Wipe</button><button class="tool dl" disabled title="Download this SVG" aria-label="Download SVG">${ICON_DL}</button></span>` : ""}</header>
         <div class="stage"><div class="frame"><div class="art">${
-          e.run ? '<p class="muted">Import an image to start.</p>' : `<div class="empty"><b>${e.name} not connected yet</b><span>Its vectorizer will run here</span></div>`
+          e.run ? '<p class="muted">Import an image to start.</p>' : `<div class="empty"><b>${esc(e.empty || `${e.name} not connected yet`)}</b><span>Its vectorizer will run here</span></div>`
         }</div><img class="diff" alt=""><img class="spot" alt=""><img class="peek" alt=""><div class="wipe-line"></div></div></div><div class="diff-key"></div><div class="spot-key" role="status"></div>
         <footer><span class="colors">${e.run ? "" : '<span class="muted">Awaiting vectorization run</span>'}</span><span class="pts mono" title="Vector points (anchor points) in this SVG"></span><span class="stats mono">— ms · — KB</span></footer>
         ${e.run ? '<section class="eval" hidden></section>' : ""}
@@ -92,11 +91,47 @@ for (const m of MODES)
     `<button class="btn small bench-score" type="button" aria-expanded="false" title="Its Vector Metrics score and details">Score</button></div>`);
 $(`${BENCH}-preserved`).classList.add("on");
 
-$("filter").insertAdjacentHTML(
-  "beforeend",
-  METHODS.map((e) => `<button class="chip-btn" data-engine="${e.id}" aria-pressed="false">${e.name}</button>`).join(""),
-);
-$("filter-count").textContent = `${METHODS.length} of ${METHODS.length}`;
+// ---------------------------------------------------------------- the engine filter: which engines run and show
+// Several can be chosen: a click on one while all show narrows to it, then clicks add or take away; a family's name
+// (APEX, Vexel API, Vexel) takes all of it; All engines shows every one; taking away the last one shows all again.
+// Only the chosen ones run on an import (APEX classic always runs: its background guess scores every Background
+// removed result); one chosen afterwards runs then. Remembered in this browser.
+const FAMILIES = [["apex", "APEX", (e) => e.apex], ["vexel-api", "Vexel API", (e) => e.group === "vexel-api"], ["vexel", "Vexel", (e) => /^vexel-v/.test(e.id)]];
+let chosenIds = null; // (null: all)
+try { const s = JSON.parse(localStorage.getItem("engines") || "null"); if (Array.isArray(s) && s.length) chosenIds = new Set(s); } catch {}
+const chosen = (e) => e.id === BENCH || !chosenIds || chosenIds.has(e.id);
+function buildFilter() {
+  const chip = (e) => `<button class="chip-btn" data-engine="${e.id}" aria-pressed="false" title="${esc(e.sub)}">${esc(e.short || e.name)}</button>`;
+  $("filter").innerHTML = `<button class="chip-btn" data-engine="all" aria-pressed="false">All engines</button>` +
+    FAMILIES.map(([id, name, has]) => { const es = METHODS.filter(has);
+      return es.length ? `<div class="chip-group"><button class="chip-group-btn" data-group="${id}" aria-pressed="false" title="All of ${esc(name)}">${esc(name)}${es.length > 2 ? ` <span class="mono">${es.length}</span>` : ""}</button><div class="chips">${es.map(chip).join("")}</div></div>` : ""; }).join("");
+  showChosen();
+}
+function showChosen() {
+  // (none of the chosen here any more: all; not while Vexel's methods are still on their way)
+  if (chosenIds && !METHODS.some((e) => chosenIds.has(e.id)) && !METHODS.some((e) => e.id === "vexel-api")) chosenIds = null;
+  const n = METHODS.filter(chosen).length;
+  $("filter").querySelector('[data-engine="all"]').setAttribute("aria-pressed", String(!chosenIds));
+  $("filter").querySelectorAll(".chip-group [data-engine]").forEach((b) => b.setAttribute("aria-pressed", String(!!chosenIds && chosenIds.has(b.dataset.engine))));
+  $("filter").querySelectorAll("[data-group]").forEach((b) => { const es = METHODS.filter(FAMILIES.find((f) => f[0] === b.dataset.group)[2]);
+    b.setAttribute("aria-pressed", String(!!chosenIds && es.every((e) => chosenIds.has(e.id)))); });
+  document.querySelectorAll("#engines .engine").forEach((s) => (s.hidden = !chosen({ id: s.dataset.engine })));
+  $("filter-count").textContent = `${n} of ${METHODS.length}`;
+  try { localStorage.setItem("engines", JSON.stringify(chosenIds ? [...chosenIds] : null)); } catch {}
+  renderRank();
+}
+$("filter").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  const ids = b.dataset.group ? METHODS.filter(FAMILIES.find((f) => f[0] === b.dataset.group)[2]).map((e) => e.id) : b.dataset.engine === "all" ? null : [b.dataset.engine];
+  if (!ids) chosenIds = null;
+  else if (!chosenIds) chosenIds = new Set(ids); // (all showing: narrow to it)
+  else if (ids.every((id) => chosenIds.has(id))) ids.forEach((id) => chosenIds.delete(id));
+  else ids.forEach((id) => chosenIds.add(id));
+  if (chosenIds && !chosenIds.size) chosenIds = null; // (none left: all)
+  showChosen();
+  runChosen();
+});
 
 // ---------------------------------------------------------------- results
 function swatches(layers) {
@@ -470,13 +505,24 @@ async function runAI() {
   state.ai = { status: "running", ids };
   ids.forEach(renderEval);
   try {
-    const size = fit(AI_MAX), outputs = {};
+    const size = fit(AI_MAX);
     const original = b64(await paint(drawOriginal, size));
-    for (const id of ids) outputs[id] = b64(await paint(drawSvg(state.results[id].m.raw.svgAt(...size)), size));
-    const res = await fetch("/api/ai-review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ original, outputs }) });
-    const data = await res.json().catch(() => ({ error: `The server answered ${res.status}` }));
-    if (!res.ok) throw new Error(data.error || `The server answered ${res.status}`);
-    if (gen === state.gen) state.ai = { status: "done", ids, data, cached: res.headers.get("X-Cache") === "hit" };
+    // in batches of up to 12 outputs (the most one review takes): each output's rating stands on its own; its rank is
+    // among its batch
+    const BATCH = 12, n = Math.ceil(ids.length / BATCH), data = { results: {} };
+    let cached = true;
+    for (let k = 0; k < n; k++) {
+      const part = ids.slice(Math.round((k * ids.length) / n), Math.round(((k + 1) * ids.length) / n)), outputs = {};
+      for (const id of part) outputs[id] = b64(await paint(drawSvg(state.results[id].m.raw.svgAt(...size)), size));
+      const res = await fetch("/api/ai-review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ original, outputs }) });
+      const d = await res.json().catch(() => ({ error: `The server answered ${res.status}` }));
+      if (!res.ok) throw new Error(d.error || `The server answered ${res.status}`);
+      cached &&= res.headers.get("X-Cache") === "hit";
+      Object.assign(data, { model: d.model, prompt: d.prompt, tolerance: d.tolerance, count: ids.length, batches: n });
+      for (const [id, r] of Object.entries(d.results)) data.results[id] = { ...r, of: part.length, batch: n > 1 ? k + 1 : null };
+      if (gen !== state.gen) return;
+    }
+    if (gen === state.gen) state.ai = { status: "done", ids, data, cached };
   } catch (e) {
     if (gen === state.gen) state.ai = { status: "error", ids, error: e.message };
   }
@@ -522,7 +568,7 @@ async function renderAI(id) {
   } else {
     const eng = ENGINE_OF(id);
     claude =
-      `<p><b>Claude rates it ${a.rating.toFixed(1)} of 5</b> · ranked ${a.rank == null ? "—" : a.rank.toFixed(1)} of ${ai.data.count}` +
+      `<p><b>Claude rates it ${a.rating.toFixed(1)} of 5</b> · ranked ${a.rank == null ? "—" : a.rank.toFixed(1)} of ${a.of ?? ai.data.count}${a.batch ? ` in batch ${a.batch} of ${ai.data.batches}` : ""}` +
       ` · ${a.stable ? "both passes agree" : "unstable"} · ${a.same_logo ? "same logo" : "may not be the same logo"}</p>` +
       `<p>${esc(a.why)}</p>` +
       (a.findings?.length ? `<p><button class="btn small spot-btn" type="button" data-spot="claude" aria-pressed="false" title="Show the places Claude marked on this output">Where Claude sees faults (${a.findings.length})</button></p>`
@@ -749,39 +795,27 @@ function resetPanel(p, waiting) {
 }
 
 // ---------------------------------------------------------------- Vexel API: one picked method, both modes from one call
-async function runVexelApi(gen, bgReady = Promise.resolve()) {
-  const e = ENGINES.find((x) => x.id === "vexel-api"), sub = document.querySelector('[data-engine="vexel-api"] .engine-head .sub');
-  sub.textContent = e.sub;
-  for (const m of MODES) {
-    delete state.results[`${e.id}-${m.id}`]; // (an earlier method's result must not stay ranked)
-    resetPanel($(`${e.id}-${m.id}`), state.vexelMethod ? "Vectorizing…" : esc(state.vexelDown || "Loading Vexel's methods…"));
-  }
-  if (!state.vexelMethod) return; // (no method list from Vexel: its reason stays in the panels)
-  await Promise.all(MODES.map((m) => track(e, m, gen, null, bgReady)));
-  if (gen === state.gen && VexelApi.ran()) sub.textContent = `ran ${VexelApi.ran()} · fresh each time`; // (what Vexel says it ran)
-  renderRank();
-}
+/** Vexel's methods, each its own engine in the Vexel API's place (its sections, the filter); if Vexel's API isn't
+ *  there, the stand-in says why */
+const VX_SUBS = { removed: "largest shape touching all four borders removed", preserved: "as Vexel returns it" };
 fetch("/api/vexel-api/methods")
   .then((r) => r.json().then((d) => (r.ok ? d : Promise.reject(new Error(d.error || `HTTP ${r.status}`)))))
   .then(({ methods }) => {
-    const sel = $("vexel-method");
-    sel.innerHTML = methods.map((m) => `<option value="${m.id}" title="${esc(m.description)}">${m.id} · ${esc(m.name)}</option>`).join("");
-    state.vexelMethod = String(methods[0].id);
-    sel.disabled = false;
+    const es = methods.map((m) => ({ id: `vexel-api-${m.id}`, name: `Vexel API · ${m.name}`, short: `${m.id} · ${m.name}`, method: `${m.id} · ${m.name}`, group: "vexel-api",
+      sub: `Vexel API method ${m.id}: ${m.description} · fresh each time · seconds an image`, run: VexelApiMethod(String(m.id)), ownFrame: true, again: false, subs: VX_SUBS }));
+    ENGINES.splice(ENGINES.findIndex((e) => e.id === "vexel-api"), 1, ...es);
+    METHODS.splice(METHODS.findIndex((e) => e.id === "vexel-api"), 1, ...es);
+    const old = document.querySelector('#engines [data-engine="vexel-api"]');
+    old.insertAdjacentHTML("afterend", es.map((e) => engineHTML(e, "engine")).join(""));
+    old.remove();
+    buildFilter();
+    runChosen(); // (an image imported before they came: they run now)
   })
   .catch((err) => {
-    state.vexelDown = err.message;
-    $("vexel-method").innerHTML = "<option>Not running</option>";
-    $("vexel-method").title = err.message;
-    document.querySelectorAll('[id^="vexel-api-"] .art').forEach((a) => (a.innerHTML = `<p class="muted">${esc(err.message)}</p>`));
+    const e = ENGINES.find((x) => x.id === "vexel-api");
+    e.empty = `Vexel's API isn't answering: ${err.message}`;
+    document.querySelector('#engines [data-engine="vexel-api"] .empty b').textContent = e.empty;
   });
-$("vexel-method").addEventListener("change", (ev) => {
-  state.vexelMethod = ev.target.value;
-  if (!state.file || state.truth) return; // (an SVG import isn't vectorized: a method change changes nothing)
-  VexelApi.start(state.file); // (the new method's call goes out now)
-  const gen = state.gen;
-  runVexelApi(gen).then(() => autoReview(gen)); // (a new output: reviewed again with the others)
-});
 
 // ---------------------------------------------------------------- import: what's accepted, checked by the file's content
 const IMPORT_MAX = 20 * 1024 * 1024; // (bytes: serve.py's limit for the engines)
@@ -882,26 +916,27 @@ async function load(input) {
   $("f-palette").textContent = "…";
   $("swatches").innerHTML = '<span class="muted small">Tracing…</span>';
 
-  const running = ENGINES.filter((e) => e.run);
+  const running = ENGINES.filter((e) => e.run && (chosen(e) || e.id === "apex-classic")); // (APEX classic: the background guess)
+  state.running = new Set(running.map((e) => e.id));
+  state.truthData = state.truth ? { exact, url } : null;
   for (const e of running) for (const m of MODES) resetPanel($(`${e.id}-${m.id}`), state.truth ? "The imported SVG…" : e.ownFrame ? "Vectorizing…" : "Tracing…");
   document.querySelectorAll(".peek").forEach((p) => (p.src = url));
   if (state.truth) return truthRun(svg, exact, url, running, gen);
-  const frame = DTP.Vectorize.workSize(img.naturalWidth, img.naturalHeight); // the tracer's own pixels
-  // (tracing holds the page a few seconds: let "Tracing…" paint first)
-  ENGINES.forEach((e) => e.run?.start?.(file)); // (the API and Vexel calls go out now, while Apex traces)
+  const frame = (state.frame = DTP.Vectorize.workSize(img.naturalWidth, img.naturalHeight)); // the tracer's own pixels
+  running.forEach((e) => e.run.start?.(file)); // (the API and Vexel calls go out now, while APEX traces)
   // every engine and mode on its own track: drawn and scored as soon as it's back, none waiting for another. The one wait:
   // a Background removed result is scored against Apex's guess of the background, so its scoring (not its call) waits for it
   let bgKnown;
   const bgReady = new Promise((ok) => (bgKnown = ok));
   const vx = ENGINES.find((e) => e.id === "vexel-v4r1"), vai = ENGINES.find((e) => e.id === BENCH);
-  for (const e of running) if (e.ownFrame && e.id !== "vexel-api") for (const m of MODES) $(`${e.id}-${m.id}`).querySelector(".art").innerHTML =
+  for (const e of running) if (e.ownFrame) for (const m of MODES) $(`${e.id}-${m.id}`).querySelector(".art").innerHTML =
     e === vx ? `<p class="muted vx-wait">${vxWait(null)}</p>` : '<p class="muted">Vectorizing…</p>';
   const ticker = setInterval(async () => { // (v4-r1's place in Vexel's line, every 2 s while it waits: it traces one image at a time)
     const p = await VexelV4.place();
     if (gen === state.gen) document.querySelectorAll(`[id^="${vx.id}-"] .vx-wait`).forEach((el) => (el.textContent = vxWait(p)));
   }, 2000);
-  const of = new Map(running.filter((e) => e.id !== "vexel-api").map((e) => [e, MODES.map((m) => track(e, m, gen, frame, bgReady, bgKnown))]));
-  const tracks = [...[...of.values()].flat(), runVexelApi(gen, bgReady)]; // (the Vexel API: both modes from one call, also re-run on a method change)
+  const of = new Map(running.map((e) => [e, MODES.map((m) => track(e, m, gen, frame, bgReady, bgKnown))])); // (each Vexel API method: both modes from one call)
+  const tracks = [...of.values()].flat();
   // VM-14 compares every output with Vectorizer.AI's: once it's in, the others are scored again with it
   Promise.allSettled(of.get(vai) || []).then(() => queueEval(gen, () => Promise.all(Object.keys(state.results).filter((id) => !id.startsWith(BENCH)).map(renderEval))));
   Promise.allSettled(of.get(vx) || []).then(() => clearInterval(ticker));
@@ -914,7 +949,8 @@ async function load(input) {
 
 // ---------------------------------------------------------------- the parallel runner: one track per engine and mode
 // seconds before an engine is given up on (serve.py's own limits are longer: Vectorizer.AI 3 min, Vexel API 10, v4-r1 30)
-const TIMEOUT = { apex: 240, "apex-classic": 60, [BENCH]: 180, "vexel-api": 200, "vexel-v4r1": 900 };
+// (the Vexel API's methods: 300 s each, as all of them go out at once and Vexel's few workers take them in turn)
+const TIMEOUT = { apex: 240, "apex-classic": 60, [BENCH]: 180, "vexel-api": 300, "vexel-v4r1": 900 };
 const vxWait = (p) => {
   const clock = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
   return !p ? "Vexel v4-r1 is vectorizing… (about 1½ minutes for a new 1000 px image with Core ML on a Mac, 6–8 on a CPU)"
@@ -927,7 +963,7 @@ const queueEval = (gen, job) => (evalChain = evalChain.then(() => (gen === state
 /** one engine's result in one mode, given up on after its time limit (shown as the panel's error, kept in the report) */
 async function timed(e, m, frame, gen) {
   let over = false, timer;
-  const limit = TIMEOUT[e.id] ?? 300;
+  const limit = TIMEOUT[e.id] ?? TIMEOUT[e.group] ?? 300;
   const late = new Promise((ok) => (timer = setTimeout(() => ok("late"), limit * 1000)));
   const v = await Promise.race([show(e, m, frame, () => !over), late]);
   clearTimeout(timer);
@@ -965,12 +1001,28 @@ function swatchesOf(source) {
 async function truthRun(svg, exact, url, running, gen) {
   Truth.use(svg);
   state.bg = null;
-  document.querySelector('[data-engine="vexel-api"] .engine-head .sub').textContent = "not run: an imported SVG isn't vectorized"; // (not the last image's "ran …")
-  const truth = { removed: Truth.preserved, preserved: Truth.preserved };
   let source = null;
-  for (const e of running) for (const m of MODES) {
-    await nextFrame();
+  for (const e of running) {
+    source = (await truthOne(e, gen)) || source;
     if (gen !== state.gen) return;
+  }
+  if (gen !== state.gen) return;
+  Object.keys(state.results).forEach(renderEval);
+  $("f-palette").textContent = source ? `${new Set(source.layers.map((L) => L.hex)).size} colors` : "—";
+  $("swatches").innerHTML = source
+    ? [...new Set(source.layers.map((L) => L.hex))].map((h) => `<span class="swatch"><i class="sw" style="background:${esc(h)}"></i>${esc(h)}</span>`).join("")
+    : '<span class="muted small">None found</span>';
+  autoReview(gen);
+  return gen;
+}
+
+/** an SVG import in one engine's panels: the file itself, measured as itself, both modes -> its shapes, or null */
+async function truthOne(e, gen) {
+  const truth = { removed: Truth.preserved, preserved: Truth.preserved }, { exact, url } = state.truthData;
+  let source = null;
+  for (const m of MODES) {
+    await nextFrame();
+    if (gen !== state.gen) return null;
     const v = await show({ ...e, run: truth, ownFrame: true, again: false }, m, null); // (again: nothing to re-run)
     if (!v) continue;
     source ||= v;
@@ -982,14 +1034,21 @@ async function truthRun(svg, exact, url, running, gen) {
     $(id).querySelector(".stats").textContent += " · the imported SVG, not vectorized";
     await evaluate(id, "preserved");
   }
-  if (gen !== state.gen) return;
-  Object.keys(state.results).forEach(renderEval);
-  $("f-palette").textContent = source ? `${new Set(source.layers.map((L) => L.hex)).size} colors` : "—";
-  $("swatches").innerHTML = source
-    ? [...new Set(source.layers.map((L) => L.hex))].map((h) => `<span class="swatch"><i class="sw" style="background:${esc(h)}"></i>${esc(h)}</span>`).join("")
-    : '<span class="muted small">None found</span>';
-  autoReview(gen);
-  return gen;
+  return source;
+}
+
+/** engines chosen after an import (or Vexel's methods, come after it): they run now, then Claude reviews again */
+async function runChosen() {
+  const gen = state.gen, list = ENGINES.filter((e) => e.run && chosen(e) && !state.running.has(e.id));
+  if (!state.img || !list.length) return;
+  list.forEach((e) => state.running.add(e.id));
+  for (const e of list) for (const m of MODES) resetPanel($(`${e.id}-${m.id}`), state.truth ? "The imported SVG…" : e.ownFrame ? "Vectorizing…" : "Tracing…");
+  if (state.truth) for (const e of list) await truthOne(e, gen);
+  else {
+    list.forEach((e) => e.run.start?.(state.file));
+    await Promise.allSettled(list.flatMap((e) => MODES.map((m) => track(e, m, gen, state.frame, Promise.resolve(), null))));
+  }
+  if (gen === state.gen) autoReview(gen); // (the new outputs reviewed with the others)
 }
 
 $("file").addEventListener("change", (e) => {
@@ -1016,7 +1075,7 @@ function newRank() {
 /** one output's scores for the ranking: the methods' rows, or the benchmark's line (bench) */
 function rankRows(bench = false, mode = rank.mode) {
   const ai = state.ai?.status === "done" ? state.ai.data.results : {};
-  return (bench ? ENGINES.filter((e) => e.id === BENCH) : METHODS.filter((e) => e.run)).map((e) => {
+  return (bench ? ENGINES.filter((e) => e.id === BENCH) : METHODS.filter((e) => e.run && chosen(e))).map((e) => {
     const id = `${e.id}-${mode}`, r = state.results[id], t = rank.typed[id] || {};
     const claude = ai[id] && !ai[id].error ? anchored(ai[id].rating) : null;
     const row = { id, e, mode, has: !!r, label: e.name, a: r && r.vmTotal != null ? Math.round(r.vmTotal) : null,
@@ -1228,18 +1287,6 @@ $("intent").addEventListener("click", (e) => {
   Object.keys(state.results).forEach(renderEval); // (re-scored; nothing measured again)
 });
 
-$("filter").addEventListener("click", (e) => {
-  const b = e.target.closest("button");
-  if (!b) return;
-  pick($("filter"), b);
-  const only = b.dataset.engine;
-  let n = 0;
-  document.querySelectorAll(".engine").forEach((s) => {
-    s.hidden = only !== "all" && s.dataset.engine !== only;
-    n += s.hidden ? 0 : 1;
-  });
-  $("filter-count").textContent = `${n} of ${METHODS.length}`;
-});
 
 // ---------------------------------------------------------------- compare, wipe, pan, download
 const peek = (on) => document.body.classList.toggle("peeking", on && !!state.img);
@@ -1343,3 +1390,5 @@ canvases.addEventListener(
   },
   true,
 );
+
+buildFilter(); // (last: the filter redraws the Ranking, which needs everything above)

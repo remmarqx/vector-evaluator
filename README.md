@@ -8,7 +8,7 @@ the original, then each vectorizer's result with the background **removed** and 
 | Vectorizer.AI | the benchmark: the API, through `serve.py`, shown with the original in the sidebar |
 | APEX (new engine) and APEX classic | working: `vendor/apex/` |
 | Vexel v4-r1 | working: a running Vexel server, through `serve.py` |
-| Vexel API | working: one of Vexel's current top methods, picked in its Method menu |
+| Vexel API | working: each of Vexel's current top methods (13 today), its own engine |
 | Vexel v5 | placeholder |
 
 What it does, in short (each has its own section below):
@@ -316,16 +316,28 @@ One call serves both panels. The API has no background option, so **Background r
 largest shape touching all four borders, the rule Vector Metrics sets for the benchmark. Vector Metrics doesn't
 re-run it for VM-15 (that would cost another credit).
 
+## Algorithm filter
+
+The left panel chooses which engines run and show, several at once: **All engines**, then each family (**APEX**,
+**Vexel API** with its methods, **Vexel**), whose name takes all of it. With all showing, a click on one engine narrows to
+it; after that, clicks add engines or take them away; taking away the last one shows all again. The choice is
+remembered in this browser. Only the chosen engines run on an import (APEX classic always runs: its background guess
+scores every Background removed result), which saves Vexel's time, the scoring and Claude's review; one chosen after
+an import runs then, and Claude reviews again. The Ranking lists the chosen ones. Claude reviews at most 12 outputs at a
+time, so with more it reviews them in batches: each rating stands on its own, a rank is within its batch.
+
 ## Vexel API
 
 Vexel's evaluator API (`POST /v1/vectorize`, see the VEXEL API tab and `vexel/docs/vexel-api.md`) runs one of Vexel's
-current top methods per request, in seconds. The **Method** menu in its header lists what Vexel offers right now: the IDs
-come from Vexel's API itself and the names from its `docs/vexel-api.md`, so when Nico changes the top methods the app
-follows with no change here. Picking a method runs it on the current image; both modes come from that one call.
+current top methods per request, in seconds. **Each method is its own engine**, with its own section (Background
+removed and kept, as APEX's and v4-r1's) and its own chip in the Algorithm filter: the methods come from Vexel's API when
+the page opens (IDs from the API, names from its `docs/vexel-api.md`), so when Nico changes the top methods the app
+follows with no change here. Each method is one call per image; both modes come from it. All of them go out at once and
+Vexel's workers (up to 4) take them in turn, so each has 5 minutes.
 
 - Every request asks for a fresh result (`cache=false`) and nothing is cached here, since an ID can mean another method
   on another day. The header shows what Vexel says it ran (tracer / preset / upscaler).
-- A result whose method ID doesn't match the one picked is refused, never scored. HTTP 422 is shown as *Input rejected
+- A result whose method ID doesn't match the one asked for is refused, never scored. HTTP 422 is shown as *Input rejected
   by this method* (for example Opacity layers on art with no transparency) and isn't scored or ranked.
 - It counts in the Ranking like any engine.
 - Vexel's VTracer methods **stack** their shapes (a later shape drawn over an earlier one), so the app keeps every SVG's

@@ -262,4 +262,5 @@ const VectorizerAI = SvgEngine("Vectorizer.AI", "/api/vectorizer-ai");
 const VexelV4 = SvgEngine("Vexel v4-r1", "/api/vexel?upscale=v4-r1", "/api/vexel/queue");
 // Vexel's evaluator API: the method picked on the page (state.vexelMethod, app.js), asked when the call goes out
 const Truth = SvgEngine("The imported file", null); // (an SVG import: every panel shows it as it is, never vectorized)
-const VexelApi = SvgEngine("Vexel API", () => `/api/vexel-api?method=${encodeURIComponent(state.vexelMethod ?? "")}`);
+/** one of the Vexel API's methods (their IDs come from Vexel: its top methods change) */
+const VexelApiMethod = (id) => SvgEngine(`Vexel API method ${id}`, `/api/vexel-api?method=${encodeURIComponent(id)}`);

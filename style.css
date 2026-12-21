@@ -98,6 +98,14 @@ button:focus-visible, .btn:focus-within { outline: 2px solid var(--accent); outl
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-btn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 4px 9px; cursor: pointer; font-size: 12px; }
 .chip-btn[aria-pressed="true"] { background: var(--fg); color: var(--panel); border-color: var(--fg); }
+/* the engine filter: All engines, then each family (its name chooses all of it) with its engines */
+#filter { display: grid; gap: 8px; justify-items: start; }
+.chip-group { display: grid; gap: 4px; width: 100%; }
+.chip-group-btn { justify-self: start; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
+.chip-group-btn:hover, .chip-group-btn[aria-pressed="true"] { color: var(--fg); }
+.chip-group-btn .mono { font-weight: 400; letter-spacing: 0; }
+.chip-group .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip-group .chip-btn { font-size: 11px; padding: 3px 7px; }
 .swatch { display: inline-flex; align-items: center; gap: 6px; padding: 3px 7px; border: 1px solid var(--line); border-radius: 5px; font-family: var(--mono); font-size: 11px; }
 .sw { width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--line); display: inline-block; flex: none; }
 .keys { margin: auto 0 0; padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 6px; }

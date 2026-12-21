@@ -39,8 +39,8 @@ const Report = (() => {
       const error = r ? null : $(id)?.querySelector(".art .error")?.textContent || null;
       const a = ai[id] && !ai[id].error ? ai[id] : null;
       const o = {
-        id, engine: e.name, benchmark: e.id === BENCH, mode: m.id === "removed" ? "Background removed" : "Background kept",
-        method: e.id === "vexel-api" ? `${$("vexel-method").selectedOptions[0]?.textContent || state.vexelMethod} (ran: ${VexelApi.ran() || "?"})` : null,
+        id, engine: e.group === "vexel-api" ? "Vexel API" : e.name, benchmark: e.id === BENCH, // (a Vexel API method: its name in method) mode: m.id === "removed" ? "Background removed" : "Background kept",
+        method: e.group === "vexel-api" ? `${e.method} (ran: ${e.run.ran() || "?"})` : null,
         error, ms: r?.ms ?? null, bytes: r ? new Blob([r.svg]).size : null, points: r?.points ?? null, colors: r ? new Set(r.v.layers.map((L) => L.hex)).size : null,
         accuracy: r?.vmTotal ?? null, verdict: r?.vmVerdict ?? null, vsBenchmark: r?.vmBench ?? null,
         criteria: r?.vmCrit?.map(({ id, name, weight, score }) => ({ id, name, weight, score })) ?? null,
@@ -252,7 +252,7 @@ ul{margin:4px 0;padding-left:20px}`;
 
   /** where one image stands while it runs: its results ready (measured or failed) of all, then Claude's review */
   function progress() {
-    const ids = ENGINES.filter((e) => e.run).flatMap((e) => MODES.map((m) => `${e.id}-${m.id}`));
+    const ids = ENGINES.filter((e) => e.run && state.running.has(e.id)).flatMap((e) => MODES.map((m) => `${e.id}-${m.id}`)); // (the engines this image runs)
     const ready = ids.filter((id) => state.results[id]?.m || $(id)?.querySelector(".art .error")).length;
     const reviewing = ready === ids.length && state.ai?.status === "running";
     return { ready, total: ids.length, reviewing, share: (ready / ids.length) * 0.85 + (ready === ids.length && state.ai && state.ai.status !== "running" ? 0.15 : 0) };
