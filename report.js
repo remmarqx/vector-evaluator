@@ -19,27 +19,25 @@ const Report = (() => {
     // the Ranking, for both modes: each method's place (a tie shares the place above, as on the Ranking panel), its three
     // scores and combined score; the benchmark scored the same way, never placed
     const ranked = {}, ranking = {};
-    const keep = rank.mode;
     for (const m of MODES) {
-      rank.mode = m.id;
       let place = 0, prev = null;
-      ranking[m.id] = rankRows().map((row) => {
+      ranking[m.id] = rankRows(false, m.id, true).map((row) => { // (every engine this image ran, whatever the filter shows)
         const tie = row.c != null && prev != null && prev - row.c <= TIE;
         if (row.c != null) (place = tie ? place : place + 1), (prev = row.c);
         return { place: row.c == null ? null : place, tie, id: row.id, engine: row.e.name, accuracy: row.a, visual: row.v, editability: row.ed, combined: row.c, fails: !!row.fail };
       });
-      const b = rankRows(true)[0];
+      const b = rankRows(true, m.id)[0];
       if (b) ranking[m.id].push({ place: null, benchmark: true, id: b.id, engine: b.e.name, accuracy: b.a, visual: b.v, editability: b.ed, combined: b.c, fails: !!b.fail });
       for (const x of ranking[m.id]) ranked[x.id] = { place: x.place, of: ranking[m.id].filter((y) => !y.benchmark).length, accuracy: x.accuracy, visual: x.visual, editability: x.editability, combined: x.combined };
     }
-    rank.mode = keep;
     const outputs = [];
     for (const e of ENGINES.filter((x) => x.run)) for (const m of MODES) {
       const id = `${e.id}-${m.id}`, r = state.results[id];
       const error = r ? null : $(id)?.querySelector(".art .error")?.textContent || null;
       const a = ai[id] && !ai[id].error ? ai[id] : null;
       const o = {
-        id, engine: e.group === "vexel-api" ? "Vexel API" : e.name, benchmark: e.id === BENCH, // (a Vexel API method: its name in method) mode: m.id === "removed" ? "Background removed" : "Background kept",
+        // (a Vexel API method: engine "Vexel API", its name in method)
+        id, engine: e.group === "vexel-api" ? "Vexel API" : e.name, benchmark: e.id === BENCH, mode: m.id === "removed" ? "Background removed" : "Background kept",
         method: e.group === "vexel-api" ? `${e.method} (ran: ${e.run.ran() || "?"})` : null,
         error, ms: r?.ms ?? null, bytes: r ? new Blob([r.svg]).size : null, points: r?.points ?? null, colors: r ? new Set(r.v.layers.map((L) => L.hex)).size : null,
         accuracy: r?.vmTotal ?? null, verdict: r?.vmVerdict ?? null, vsBenchmark: r?.vmBench ?? null,
@@ -48,7 +46,7 @@ const Report = (() => {
         fails: r?.vmVerdict === "Fail" ? r.vmWhy : null,
         editability: r?.edit ? { score: r.edit.score, coverage: r.edit.coverage, spill: r.edit.spill, shapes: r.edit.shapes, pieces: r.edit.parts, color: r.edit.color, note: r.edit.note } : null,
         claude: a ? { rating: a.rating, passes: a.passes, stable: a.stable, rubric: a.rubric, sameLogo: a.same_logo, textRead: a.text_read, why: a.why,
-          rank: a.rank, findings: a.findings ?? null } : null,
+          rank: a.rank, rankOf: a.of ?? null, batch: a.batch ?? null, batches: a.batch ? state.ai.data.batches : null, findings: a.findings ?? null } : null,
         aiAssisted: null, // (below: the AI Assisted verdict, Vector Metrics lowered by the text check and Claude's flags)
         ranking: ranked[id] || null,
       };

@@ -1077,9 +1077,10 @@ function newRank() {
   rank.why.clear();
 }
 /** one output's scores for the ranking: the methods' rows, or the benchmark's line (bench) */
-function rankRows(bench = false, mode = rank.mode) {
+/** ran: every engine this image ran (the report), not only the ones the filter shows (the panel) */
+function rankRows(bench = false, mode = rank.mode, ran = false) {
   const ai = state.ai?.status === "done" ? state.ai.data.results : {};
-  return (bench ? ENGINES.filter((e) => e.id === BENCH) : METHODS.filter((e) => e.run && chosen(e))).map((e) => {
+  return (bench ? ENGINES.filter((e) => e.id === BENCH) : METHODS.filter((e) => e.run && (ran ? state.running.has(e.id) : chosen(e)))).map((e) => {
     const id = `${e.id}-${mode}`, r = state.results[id], t = rank.typed[id] || {};
     const claude = ai[id] && !ai[id].error ? anchored(ai[id].rating) : null;
     const row = { id, e, mode, has: !!r, label: e.name, a: r && r.vmTotal != null ? Math.round(r.vmTotal) : null,
