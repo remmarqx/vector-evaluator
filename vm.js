@@ -463,7 +463,7 @@ const VM = (() => {
 
     // ---- stability and speed: trace again, the same input must give the same SVG
     // (an API engine isn't re-run: a second run costs a credit)
-    const v2 = run.again ? run.again() : null;
+    const v2 = run.again ? await run.again() : null; // (an engine may answer later: APEX's traceAsync does)
     const sig = (v) => v.layers.map((L) => L.hex + L.d).join("|");
     met.run = { same: run.again ? !!v2 && sig(v2) === sig(out.v) : null, ms: run.ms, mp: n / 1e6, truth: !!run.truth };
     return met;

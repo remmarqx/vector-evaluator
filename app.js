@@ -1,6 +1,7 @@
 // Vector Evaluator: one imported image through each vectorizer, shown side by side.
-// Apex's tracer (vendor/apex) is called exactly as Apex's Builder calls it (apps/builder/js/controller.js,
-// _loadLogo -> eraseLogo -> traceLogo), so the shapes match what Apex prints.
+// APEX's vectorizer (vendor/apex) is called exactly as APEX's Builder calls it (apps/builder/js/controller.js,
+// _loadLogo -> eraseLogo -> traceLogo -> DTP.Vectorize.traceAsync), so the shapes match what APEX prints: with its new
+// engine (the Builder's default since Dec 7) and with its classic one (the Builder's ?vectorizer=classic).
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -17,31 +18,33 @@ function canvasOf(img, w, h, quality) {
   return { c, data: g.getImageData(0, 0, w, h).data };
 }
 
-const Apex = {
-  OPTS: { colors: "auto", removeBackground: false }, // the Builder's settings for a new upload
-
+const APEX_OPTS = { colors: "auto", removeBackground: false }; // the Builder's settings for a new upload
+/** APEX's vectorizer with one engine ("new" or "classic"), as the Builder runs it */
+const apexWith = (engine) => ({
   // The Builder: a background it can tell opens the eraser with it erased; "Use this" traces the eraser's canvas
+  // (traceLogo: the work picture, its mask and scale, and the original as source, which the new engine reads)
   removed(img) {
     const V = DTP.Vectorize;
     const { w, h, k } = V.workSize(img.naturalWidth, img.naturalHeight);
     const guess = DTP.BackgroundEraser.autoMask(canvasOf(img, w, h).data, w, h);
-    if (!guess.some((v) => v)) return V.trace(img, { ...Apex.OPTS }); // nothing to erase: traced as it is
+    if (!guess.some((v) => v)) return V.traceAsync(img, { ...APEX_OPTS, mask: null, scale: null, source: img }, { engine }); // nothing to erase
     const er = canvasOf(img, w, h, "high"); // the eraser draws its own copy and guesses again on it
     const mask = DTP.BackgroundEraser.autoMask(er.data, w, h);
-    return V.trace(er.c, { ...Apex.OPTS, mask, scale: k });
+    return V.traceAsync(er.c, { ...APEX_OPTS, mask, scale: k, source: img }, { engine });
   },
-
-  // The same tracer with no eraser: the background stays, traced as one of the colors
+  // The same with no eraser: the background stays, traced as one of the colors
   preserved(img) {
-    return DTP.Vectorize.trace(img, { ...Apex.OPTS });
+    return DTP.Vectorize.traceAsync(img, { ...APEX_OPTS, mask: null, scale: null, source: img }, { engine });
   },
-};
+});
 
 const ENGINES = [
   // ownFrame: drawn in its own SVG's viewBox. again: false, a second run costs an API credit, so VM-15 doesn't re-run it
   { id: "vectorizer-ai", name: "Vectorizer.AI", sub: "the benchmark · API, as production calls it · unlimited colors, gap filler on · 1 credit per new image", run: VectorizerAI, ownFrame: true, again: false,
     subs: { removed: "largest shape touching all four borders removed", preserved: "as the API returns it" } },
-  { id: "apex", name: "Apex DTP", sub: "Builder flow · colors: auto", run: Apex },
+  // apex: true (the eraser's background guess and the source's colors come from APEX classic: seconds, not 20-40 s)
+  { id: "apex", name: "APEX", sub: "the Builder's flow · new engine (the Vectorizer's, 0.1.0; the Builder's default) · colors: auto · 20–40 s an image", run: apexWith("new"), apex: true, again: false }, // (again: no VM-15 re-run, it would take another 20-40 s and up to 1 GB)
+  { id: "apex-classic", name: "APEX classic", sub: "the Builder's flow · classic engine (?vectorizer=classic) · colors: auto", run: apexWith("classic"), apex: true },
   // its methods come from Vexel (GET /api/vexel-api/methods): Vexel's top methods change, so none are named here
   { id: "vexel-api", name: "Vexel API", sub: "one of Vexel's current top methods, picked here · fresh each time · seconds an image", run: VexelApi, ownFrame: true, again: false,
     subs: { removed: "largest shape touching all four borders removed", preserved: "as Vexel returns it" } },
@@ -911,7 +914,7 @@ async function load(input) {
 
 // ---------------------------------------------------------------- the parallel runner: one track per engine and mode
 // seconds before an engine is given up on (serve.py's own limits are longer: Vectorizer.AI 3 min, Vexel API 10, v4-r1 30)
-const TIMEOUT = { apex: 60, [BENCH]: 180, "vexel-api": 200, "vexel-v4r1": 900 };
+const TIMEOUT = { apex: 240, "apex-classic": 60, [BENCH]: 180, "vexel-api": 200, "vexel-v4r1": 900 };
 const vxWait = (p) => {
   const clock = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
   return !p ? "Vexel v4-r1 is vectorizing… (about 1½ minutes for a new 1000 px image with Core ML on a Mac, 6–8 on a CPU)"
@@ -936,17 +939,17 @@ async function timed(e, m, frame, gen) {
 }
 /** a track: the result, then its score (a Background removed one after Apex's background guess) */
 async function track(e, m, gen, frame, bgReady, bgKnown) {
-  const apex = e.id === "apex";
-  if (apex) await nextFrame(); // (tracing holds the page a few seconds: let "Tracing…" paint first)
+  const apex = !!e.apex, guide = e.id === "apex-classic"; // (guide: its eraser's background and colors, in seconds)
+  if (apex) await nextFrame(); // (classic tracing holds the page a few seconds: let "Tracing…" paint first)
   let v = null;
   try {
     v = await timed(e, m, apex ? frame : null, gen);
   } finally {
-    if (apex && m.id === "removed") { if (gen === state.gen) state.bg = v?.background || null; bgKnown?.(); } // (the source's background, as the eraser found it)
+    if (guide && m.id === "removed") { if (gen === state.gen) state.bg = v?.background || null; bgKnown?.(); } // (the source's background, as the eraser found it)
   }
-  if (apex && m.id === "preserved" && gen === state.gen) swatchesOf(v); // (the source's colors: what Apex finds with nothing left out)
+  if (guide && m.id === "preserved" && gen === state.gen) swatchesOf(v); // (the source's colors: what APEX finds with nothing left out)
   if (!v || gen !== state.gen) return;
-  if (m.id === "removed" && !apex) await bgReady;
+  if (m.id === "removed" && !guide) await bgReady;
   await queueEval(gen, () => evaluate(`${e.id}-${m.id}`, m.id));
 }
 function swatchesOf(source) {

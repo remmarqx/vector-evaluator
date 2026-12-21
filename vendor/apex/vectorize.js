@@ -1,4 +1,4 @@
-/* DTP logo vectorizer (packages/vectorize, served at /vectorize/; used by the Builder and the Admin).
+/* APEX logo vectorizer (packages/vectorize, served at /vectorize/; used by the Builder and the Admin).
  * A customer's raster logo (PNG / JPG, or an SVG drawn as one) turned into vector
  * shapes, one per color, so it can be recolored with the order's colors and printed as vectors (like InkSoft's or
  * Vectorizer's "convert to vector, then recolor"). Runs in the browser; no server, no library.
@@ -14,6 +14,15 @@
  *        exactly - none over another, no gap between. "Exact" always: curves within a third of a pixel.
  *        A transparent image's see-through stays see-through (pin-holes of it inside the art are filled).
  *   DTP.Vectorize.nearest(hex, [{hex, ...}]) -> the entry nearest a color as the eye sees it (Lab)
+ *   DTP.Vectorize.traceAsync(image, opts, { onProgress, signal, engine }) -> Promise of trace's result + stats
+ *     with either engine: "classic" (trace, this file) or "new" (the Vectorizer project's engine in engine/, run in a
+ *     module worker: 20 to 40 s and up to about 1.5 GB for a large logo, so never on the page's thread). opts as
+ *     trace's, plus source: the original picture when `image` is an enlarged copy of it (the eraser's canvas).
+ *   DTP.Vectorize.engine() -> "new" | "classic" (?vectorizer=classic on the page's address, remembered in this
+ *     browser; the new engine by default); engine("classic") sets it
+ *   DTP.Vectorize.version -> the active engine's: { engine: "vectorizer", version: "0.1.0", copied: "2026-12-07" } (the
+ *     Vectorizer's package.json version, and when it was copied in: written by sync_engine.mjs) or { engine: "classic",
+ *     version: "apex" }; DTP.Vectorize.versions has both. traceAsync's stats carry it too: stats.version (and copied)
  *
  *   Steps: the image drawn at a working size (minSize..maxSize) -> transparent / background pixels out (the
  *   background: the color all round the border, flooded in from the edges; its color seen through a letter's
@@ -756,28 +765,10 @@
     pass(tmp, data, false);
   }
 
-  /** opts: colors (how many), smooth (0 exact .. 3 smoother: how far a curve may stray from the traced edge),
-   *  removeBackground, minSize / maxSize (px traced), tolerance (background, Lab) */
-  function trace(image, opts = {}) {
-    const { colors = 4, removeBackground = true, minSize = 700, maxSize = 2000, tolerance = 20 } = opts;
-    const px0 = pixels(image, minSize, maxSize);
-    const { data, w, h } = px0;
-    const up = opts.scale || px0.k; // (the source's pixels per traced pixel: an edited copy is already drawn to size)
-    const mask = opts.mask && opts.mask.length === w * h ? opts.mask : null; // erased by the customer (1)
-    const pal = opts.palette && opts.palette.length ? opts.palette : null; // a vector file's own colors
+  /** the background: what the customer erased (mask), else (removeBackground, no fixed palette) the border's main
+   *  color flooded in from the edges while it stays close -> { isBg (1 per background pixel), bg (Lab), bgRgb } */
+  function backgroundOf(data, alpha, lab, w, h, { mask = null, removeBackground = true, pal = null, tolerance = 20 } = {}) {
     const n = w * h;
-    // a JPEG (or a screenshot of one): its blocks and ringing make every flat color speckled and every edge ragged.
-    // Found by its noise in the flat areas; then evened out with a median (edges kept, specks gone) before anything
-    // is traced. A clean PNG is left exactly as it is (its hairlines kept)
-    const noise = opts.denoise === undefined ? noiseOf(data, w, h) : opts.denoise ? 9 : 0;
-    if (noise > 1.5) median(data, w, h, Math.max(1, Math.round(up * 0.8)));
-    const alpha = new Float32Array(n);
-    const lab = new Array(n);
-    for (let i = 0; i < n; i++) {
-      alpha[i] = data[4 * i + 3] / 255;
-      if (alpha[i] > 0.02) lab[i] = rgb2lab(data[4 * i], data[4 * i + 1], data[4 * i + 2]);
-    }
-    // the background: the border's main color, flooded in from the edges while it stays close
     let bg = null,
       bgRgb = null;
     const isBg = new Uint8Array(n);
@@ -837,6 +828,31 @@
         bgRgb = acc.map((v) => v / Math.max(1, m));
       }
     }
+    return { isBg, bg, bgRgb };
+  }
+
+  /** opts: colors (how many), smooth (0 exact .. 3 smoother: how far a curve may stray from the traced edge),
+   *  removeBackground, minSize / maxSize (px traced), tolerance (background, Lab) */
+  function trace(image, opts = {}) {
+    const { colors = 4, removeBackground = true, minSize = 700, maxSize = 2000, tolerance = 20 } = opts;
+    const px0 = pixels(image, minSize, maxSize);
+    const { data, w, h } = px0;
+    const up = opts.scale || px0.k; // (the source's pixels per traced pixel: an edited copy is already drawn to size)
+    const mask = opts.mask && opts.mask.length === w * h ? opts.mask : null; // erased by the customer (1)
+    const pal = opts.palette && opts.palette.length ? opts.palette : null; // a vector file's own colors
+    const n = w * h;
+    // a JPEG (or a screenshot of one): its blocks and ringing make every flat color speckled and every edge ragged.
+    // Found by its noise in the flat areas; then evened out with a median (edges kept, specks gone) before anything
+    // is traced. A clean PNG is left exactly as it is (its hairlines kept)
+    const noise = opts.denoise === undefined ? noiseOf(data, w, h) : opts.denoise ? 9 : 0;
+    if (noise > 1.5) median(data, w, h, Math.max(1, Math.round(up * 0.8)));
+    const alpha = new Float32Array(n);
+    const lab = new Array(n);
+    for (let i = 0; i < n; i++) {
+      alpha[i] = data[4 * i + 3] / 255;
+      if (alpha[i] > 0.02) lab[i] = rgb2lab(data[4 * i], data[4 * i + 1], data[4 * i + 2]);
+    }
+    const { isBg, bg, bgRgb } = backgroundOf(data, alpha, lab, w, h, { mask, removeBackground, pal, tolerance });
     // the colors: k-means on a sample of the logo's own pixels (clearly inside a color: not edge blends)
     const idx = [];
     for (let i = 0; i < n; i++) if (alpha[i] > 0.9 && !isBg[i]) idx.push(i);
@@ -1283,9 +1299,13 @@
       d: paths[s.c] || "",
     }));
     const out = layers.filter((l) => l.d);
-    // the art's own box: what was left out (the background, transparent margins) doesn't count toward its size,
-    // so a logo sized 4 in wide is 4 in of ink
-    if (opts.crop !== false && out.length) {
+    return cropToArt(out, w, h, bgRgb, opts.crop !== false);
+  }
+  /** the result, cropped to the art's own box: what was left out (the background, transparent margins) doesn't count
+   *  toward its size, so a logo sized 4 in wide is 4 in of ink */
+  function cropToArt(out, w, h, bgRgb, crop = true) {
+    const background = bgRgb ? rgb2hex(bgRgb) : null;
+    if (crop && out.length) {
       const b = pathBox(out.map((l) => l.d).join(""));
       if (b && b[2] > b[0] && b[3] > b[1]) {
         const shift = (d) => {
@@ -1293,10 +1313,10 @@
           return d.replace(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g, (v) => String(Math.round((+v - (k++ % 2 ? b[1] : b[0])) * 100) / 100));
         };
         out.forEach((l) => (l.d = shift(l.d)));
-        return { w: Math.round((b[2] - b[0]) * 100) / 100, h: Math.round((b[3] - b[1]) * 100) / 100, crop: [b[0], b[1]], layers: out, background: bgRgb ? rgb2hex(bgRgb) : null };
+        return { w: Math.round((b[2] - b[0]) * 100) / 100, h: Math.round((b[3] - b[1]) * 100) / 100, crop: [b[0], b[1]], layers: out, background };
       }
     }
-    return { w, h, crop: [0, 0], layers: out, background: bgRgb ? rgb2hex(bgRgb) : null };
+    return { w, h, crop: [0, 0], layers: out, background };
   }
   const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -1623,5 +1643,159 @@
     }).filter(Boolean);
   }
 
-  DTP.Vectorize = { trace, workSize, nearest, rgb2lab, traceField, isolines, loopToPath, pathBox, fromSvg, normalizePath, colorsOf, paintPaths };
+  // ---------------------------------------------------------------- the engine: classic (this file) or new (engine/)
+  // The new engine is the Vectorizer project's (engine/, see engine/SOURCE.md), run in a module worker
+  // (engine-worker.js) and mapped onto trace's result by engine-adapter.js. It takes 20 to 40 s and up to about 1 GB
+  // for a logo, so it never runs on the page's own thread.
+  const SCRIPT = (document.currentScript && document.currentScript.src) || "/vectorize/vectorize.js"; // (the worker sits beside it)
+  const ENGINES = ["classic", "new"];
+  const DEFAULT_ENGINE = "new";
+  // which version of each engine: classic is this file (APEX's own); new, the Vectorizer copied into engine/
+  const NEW_VERSION = {"engine":"vectorizer","version":"0.1.0","copied":"2026-12-07"}; // (written by sync_engine.mjs)
+  const VERSIONS = { classic: { engine: "classic", version: "apex" }, new: NEW_VERSION };
+  const ENGINE_KEY = "dtp.vectorizer.engine";
+  /** which engine traces: ?vectorizer=classic | new on the page's address (remembered in this browser), else the one
+   *  remembered, else the new one. engine("classic") sets it. */
+  function engine(set) {
+    if (ENGINES.includes(set)) {
+      try {
+        if (set === DEFAULT_ENGINE) localStorage.removeItem(ENGINE_KEY);
+        else localStorage.setItem(ENGINE_KEY, set);
+      } catch (e) {} // (no storage here: this page only)
+      engine.current = set;
+      return set;
+    }
+    if (engine.current) return engine.current;
+    let asked = null;
+    try {
+      asked = new URLSearchParams(location.search).get("vectorizer");
+    } catch (e) {}
+    if (ENGINES.includes(asked)) return engine(asked);
+    try {
+      const kept = localStorage.getItem(ENGINE_KEY);
+      if (ENGINES.includes(kept)) return (engine.current = kept);
+    } catch (e) {}
+    return (engine.current = DEFAULT_ENGINE);
+  }
+
+  const aborted = () => Object.assign(new Error("stopped"), { name: "AbortError" });
+
+  /** trace, with either engine, off the click that asked for it -> Promise of trace's result, plus stats
+   *  ({engine, ms, ...}). hooks: onProgress(0..1, stage) (the new engine reports it; the classic one can't),
+   *  signal (an AbortSignal: stops the new engine at once), engine (else engine()) */
+  function traceAsync(image, opts = {}, { onProgress = null, signal = null, engine: which = engine() } = {}) {
+    if (signal && signal.aborted) return Promise.reject(aborted());
+    if (which === "new") return traceNew(image, opts, { onProgress, signal });
+    return new Promise((ok, bad) =>
+      setTimeout(() => {
+        try {
+          const t0 = performance.now();
+          const v = trace(image, opts);
+          ok({ ...v, stats: { engine: "classic", version: VERSIONS.classic.version, ms: Math.round(performance.now() - t0), colors: v.layers.length } });
+        } catch (e) {
+          bad(e);
+        }
+      }, 0),
+    );
+  }
+
+  /** the new engine: the picture read as trace reads it (same size, same mask, same background), traced in a worker
+   *  (the background's shapes left out there); its layers come back in trace's pixels and are cropped as trace's */
+  function traceNew(image, opts, { onProgress, signal }) {
+    const { removeBackground = true, minSize = 700, maxSize = 2000, tolerance = 20 } = opts;
+    const px0 = pixels(image, minSize, maxSize);
+    const { data, w, h } = px0;
+    const n = w * h;
+    const mask = opts.mask && opts.mask.length === n ? opts.mask : null;
+    const pal = opts.palette && opts.palette.length ? opts.palette : null;
+    const alpha = new Float32Array(n);
+    const lab = new Array(n);
+    const flood = !mask && removeBackground && !pal; // (only the flood from the border compares colors)
+    for (let i = 0; i < n; i++) {
+      alpha[i] = data[4 * i + 3] / 255;
+      if (flood && alpha[i] > 0.02) lab[i] = rgb2lab(data[4 * i], data[4 * i + 1], data[4 * i + 2]);
+    }
+    const { isBg, bgRgb } = backgroundOf(data, alpha, lab, w, h, { mask, removeBackground, pal, tolerance });
+    // the engine's input: a small picture at its own size (trace draws it larger; the engine upsamples it better,
+    // and reads its blends right only at the picture's own pixels). up: the source's pixels per traced pixel - an
+    // edited copy (the eraser's) is already drawn larger: then its original (opts.source) is read at its own size
+    const up = opts.scale || px0.k;
+    let src = data,
+      sw = w,
+      sh = h;
+    if (up > 1) {
+      sw = Math.max(1, Math.round(w / up));
+      sh = Math.max(1, Math.round(h / up));
+      const c = document.createElement("canvas");
+      c.width = sw;
+      c.height = sh;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      g.imageSmoothingQuality = "high";
+      g.drawImage(opts.source || image, 0, 0, sw, sh);
+      src = g.getImageData(0, 0, sw, sh).data;
+    } else src = new Uint8ClampedArray(data);
+    // the background (erased, or flooded in from the border), at the engine's size: traced with the rest (so the cut
+    // between it and the art falls where the picture puts it), then its shapes left out
+    let background = null;
+    if (isBg.some((v) => v)) {
+      background = new Uint8Array(sw * sh);
+      for (let y = 0; y < sh; y++) {
+        const wy = Math.min(h - 1, Math.floor(((y + 0.5) * h) / sh)) * w;
+        for (let x = 0; x < sw; x++) background[y * sw + x] = isBg[wy + Math.min(w - 1, Math.floor(((x + 0.5) * w) / sw))];
+      }
+    }
+    return new Promise((ok, bad) => {
+      let worker;
+      try {
+        worker = new Worker(new URL("engine-worker.js", SCRIPT), { type: "module" });
+      } catch (e) {
+        return bad(new Error(`the new vectorizer can't start in this browser (${e.message})`));
+      }
+      const end = () => {
+        worker.terminate();
+        if (signal) signal.removeEventListener("abort", stop);
+      };
+      const stop = () => {
+        end();
+        bad(aborted());
+      };
+      if (signal) signal.addEventListener("abort", stop);
+      worker.onerror = (e) => {
+        end();
+        bad(new Error(`the new vectorizer stopped (${e.message || "it couldn't load"})`));
+      };
+      worker.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === "progress") return onProgress && onProgress(m.f, m.stage);
+        end();
+        if (m.type === "error") return bad(new Error(m.message));
+        const v = cropToArt(m.layers, w, h, bgRgb, opts.crop !== false);
+        ok({ ...v, stats: m.stats });
+      };
+      const { colors = "auto" } = opts;
+      worker.postMessage(
+        {
+          image: { data: src, width: sw, height: sh, background },
+          opts: {
+            colors,
+            palette: pal && pal.map((c) => ({ key: c.key, hex: c.hex })),
+            bgColor: bgRgb && !pal ? bgRgb.map(Math.round) : null, // (seen through a letter's counter too)
+            tolerance,
+            factor: w / sw,
+            ...(opts.engineOptions || {}),
+          },
+        },
+        background ? [src.buffer, background.buffer] : [src.buffer],
+      );
+    });
+  }
+
+  DTP.Vectorize = {
+    /** the active engine's version: { engine: "vectorizer", version, copied } | { engine: "classic", version: "apex" } */
+    get version() {
+      return VERSIONS[engine()];
+    },
+    versions: VERSIONS,
+  };
+  Object.assign(DTP.Vectorize, { trace, traceAsync, engine, workSize, nearest, rgb2lab, traceField, isolines, loopToPath, pathBox, fromSvg, normalizePath, colorsOf, paintPaths });
 })(window.DTP);

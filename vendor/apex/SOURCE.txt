@@ -1,4 +1,5 @@
-Copied unchanged from qstrike/apex-artwork-pdf-export at commit 9996e3aaac5af19e39d9bdfc6d79957b5088218d:
-  packages/vectorize/vectorize.js
+Copied unchanged from qstrike/apex-artwork-pdf-export at commit 5332f508f9eaa85bc42886f1a98d534e8f2ca85a:
+  packages/vectorize/vectorize.js, engine-adapter.js, engine-worker.js, presets.js, engine/ (the new engine:
+    the Vectorizer project's, version 0.1.0, copied into APEX on 2026-12-07)
   apps/builder/js/eraser.js
-Do not edit. To update: copy both files again from Apex and change the commit above.
+Do not edit. To update: copy these files again from APEX (its main branch) and change the commit above.

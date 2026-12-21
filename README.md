@@ -6,7 +6,7 @@ the original, then each vectorizer's result with the background **removed** and 
 | Vectorizer | Status |
 |---|---|
 | Vectorizer.AI | the benchmark: the API, through `serve.py`, shown with the original in the sidebar |
-| Apex DTP | working: `vendor/apex/` |
+| APEX (new engine) and APEX classic | working: `vendor/apex/` |
 | Vexel v4-r1 | working: a running Vexel server, through `serve.py` |
 | Vexel API | working: one of Vexel's current top methods, picked in its Method menu |
 | Vexel v5 | placeholder |
@@ -66,22 +66,32 @@ because it has to:
 - once Vectorizer.AI's result is in, the others are scored again with it (VM-14 compares with it);
 - **Claude's review** starts when every engine has finished or given up, as it compares them all.
 
-Each engine has a time limit: Apex 1 minute, Vectorizer.AI 3, the Vexel API 200 seconds, v4-r1 15 minutes (`TIMEOUT` in
+Each engine has a time limit: APEX 4 minutes, APEX classic 1, Vectorizer.AI 3, the Vexel API 200 seconds, v4-r1 15 minutes (`TIMEOUT` in
 `app.js`). Past it the panel says *Timed out: no result from … within …*, a late answer is ignored, and the report keeps
 the reason, as it does any engine's error. Images in a set still run one after another: v4-r1 traces one image at a time
 anyway, so side by side wouldn't be faster.
 
-## Apex DTP
+## APEX (new engine) and APEX classic
 
-`vendor/apex/vectorize.js` and `vendor/apex/eraser.js` are Apex's own files, copied unchanged; the commit is in
-`vendor/apex/SOURCE.txt`. Apex doesn't need to be running.
+`vendor/apex/` holds APEX's own vectorizer, copied unchanged from its `main` branch (the commit is in
+`vendor/apex/SOURCE.txt`): `vectorize.js`, the background eraser, and the **new engine** (the Vectorizer project's,
+0.1.0, in `engine/`, run in a background worker by `engine-worker.js`). APEX doesn't need to be running.
 
-`app.js` calls them the way Apex's Builder does for a customer's PNG / JPG upload (`colors: "auto"`):
+Since Dec 7 APEX's Builder traces with the new engine by default, and can still use its **classic** one
+(`?vectorizer=classic`). The evaluator runs both, the way the Builder does for a customer's PNG / JPG upload
+(`colors: "auto"`, through `DTP.Vectorize.traceAsync`):
 
-- **Background removed:** the image drawn at Apex's working size (700-2000 px on its long side); the eraser's
-  automatic guess (the border's color, flooded in from the edges) accepted as is, then traced with that mask.
-  An image with no background to guess (a transparent PNG) is traced as it is, as the Builder does.
+- **APEX**: the new engine, 15–40 s an image (up to about 1 GB in its worker), time limit 4 minutes. Not re-run for
+  VM-15 (another 15–40 s).
+- **APEX classic**: the classic engine, a second or two; its eraser's background guess and the source's colors are
+  the ones the page uses (the other engines' Background removed results are scored against that guess).
+- **Background removed:** the image drawn at APEX's working size (700-2000 px on its long side); the eraser's
+  automatic guess (the border's color, flooded in from the edges) accepted as is, then traced with that mask and the
+  original picture as `source` (which the new engine reads at its own size). An image with no background to guess (a
+  transparent PNG) is traced as it is, as the Builder does.
 - **Background preserved:** traced with no eraser, so the background is traced as one of the colors.
+
+Reports made before Dec 21 name it "Apex DTP": that was the classic engine of an earlier APEX copy.
 
 ## Evaluation
 
@@ -331,7 +341,7 @@ scikit-image, 8 and 13 Waifu2x, 9–13 VTracer: see Vexel's guide.
 
 ## Vexel v4-r1
 
-Shown after Apex DTP. `serve.py` sends the image to Vexel with `tracer=vexel` and `upscale=v4-r1`, as Vexel's own
+Shown after APEX. `serve.py` sends the image to Vexel with `tracer=vexel` and `upscale=v4-r1`, as Vexel's own
 comparison page runs it: the v4-r1 model enlarges the image, then Vexel traces it.
 
 **Vexel starts with the app.** `start.command` (Windows: `start.bat`) starts Vexel from the `vexel` folder next to this

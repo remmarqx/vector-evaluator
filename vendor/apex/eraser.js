@@ -1,4 +1,4 @@
-/* DTP Builder - background eraser: the customer decides what of an uploaded logo is background (left out: the
+/* APEX Builder - background eraser: the customer decides what of an uploaded logo is background (left out: the
  * fabric shows) before it is traced. Like Photoshop's selection: a magic wand (by color, contiguous or everywhere,
  * add with Shift, take away with Alt), then Delete; or a brush that erases or restores. Undo / redo.
  *
