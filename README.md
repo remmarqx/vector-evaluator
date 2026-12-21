@@ -264,7 +264,8 @@ Performance Analysis page:
   the biggest disagreements): the calibration Claude's blind rating needs. Ratings are kept in the reports database
   (`ratings` table, `GET`/`POST /api/ratings`), one per person and result (rating again replaces it); they change no
   report, score or Ranking. Images need their own report with pictures (imports, and set images recorded since Dec 16).
-  The original stays pinned in its own column while the results scroll beside it (on top, smaller, in a narrow window).
+  The original stays pinned in its own column while the results scroll beside it (on top, smaller, in a narrow window),
+  and scrolling always comes to rest with a row of results level with it, as in the evaluator (the page's top too).
   To look closely it has the evaluator's own tools: Checker / Wireframe and Light / Dark backgrounds, Magnify (100, 200,
   350% or up to 1600%, every picture panned together), and Diff and Wipe on each result. Wireframe shows outlines and
   vector points but no point count, and SVG comments and metadata are stripped, so nothing names the method. Reports keep

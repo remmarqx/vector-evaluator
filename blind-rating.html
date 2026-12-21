@@ -29,6 +29,13 @@
   .orig-col:empty { display: none; }
   .rate-area:has(.orig-col:empty) { grid-template-columns: minmax(0, 1fr); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+  /* scrolling always comes to rest with a row of results level with the original: each result's picture snaps to where
+     the pinned original's picture sits (--ref-top, measured), as in the evaluator; the page's top is a snap point too */
+  html:has(body.rating) { scroll-snap-type: y mandatory; }
+  body.rating .grid .pic { scroll-snap-align: start; scroll-margin-top: var(--ref-top, 0px); }
+  body.rating #v-rate h1 { scroll-snap-align: start; scroll-margin-top: calc(var(--top-h, 49px) + 24px); }
+  /* (room under the last row, so it can snap level too and the original stays pinned to the end) */
+  body.rating #grid { padding-bottom: calc(100vh - var(--ref-top, 0px)); } /* (a pinned element stays within its parent's content: padding on the parent wouldn't count) */
   /* a narrow window: the original on top, smaller, still pinned */
   @media (max-width: 760px) {
     .rate-area { grid-template-columns: minmax(0, 1fr); }
@@ -205,7 +212,7 @@
     if (keep) $("pick").value = keep;
   }
   async function open(id) {
-    $("grid").innerHTML = $("orig").innerHTML = ""; $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "Loading…";
+    $("grid").innerHTML = $("orig").innerHTML = ""; document.body.classList.remove("rating"); $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "Loading…";
     const res = await fetch(`/api/reports/${encodeURIComponent(id)}`);
     const m = res.ok && DATA.exec(await res.text());
     if (!m) { report = null; $("r-gone").textContent = "This image's report couldn't be read."; return; }
@@ -217,8 +224,8 @@
     document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
     if (!report) return;
     const d = report.data, outs = d.outputs.filter((o) => o.picture && modeOf(o) === mode);
-    if (!rater()) { $("grid").innerHTML = $("orig").innerHTML = ""; $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "Type your name at the top first: each person's ratings are kept apart."; return; }
-    if (!outs.length) { $("grid").innerHTML = $("orig").innerHTML = ""; $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "This image's report has no pictures of its results in this mode."; return; }
+    if (!rater()) { $("grid").innerHTML = $("orig").innerHTML = ""; document.body.classList.remove("rating"); $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "Type your name at the top first: each person's ratings are kept apart."; return; }
+    if (!outs.length) { $("grid").innerHTML = $("orig").innerHTML = ""; document.body.classList.remove("rating"); $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "This image's report has no pictures of its results in this mode."; return; }
     $("r-gone").hidden = true;
     const done = new Map(mine(report.id).map((r) => [r.output, r]));
     urls.forEach((u) => URL.revokeObjectURL(u)); urls = [];
@@ -243,6 +250,8 @@
     $("save-bar").hidden = false;
     count();
     applyZoom();
+    document.body.classList.add("rating");
+    requestAnimationFrame(refTop);
   }
   function count() {
     const cards = [...$("grid").querySelectorAll("[data-out]")], n = cards.filter((c) => c.querySelector("input[type=radio]:checked")).length;
@@ -450,7 +459,15 @@
 
   // the pinned original sits under the top bar and the view bar, whatever their height (they wrap in a narrow window)
   new ResizeObserver(() => document.body.style.setProperty("--top-h", `${document.querySelector(".rp-top").offsetHeight}px`)).observe(document.querySelector(".rp-top"));
-  new ResizeObserver(() => document.body.style.setProperty("--vb-h", `${document.querySelector(".viewbar").offsetHeight + 8}px`)).observe(document.querySelector(".viewbar"));
+  new ResizeObserver(() => { document.body.style.setProperty("--vb-h", `${document.querySelector(".viewbar").offsetHeight + 8}px`); refTop(); }).observe(document.querySelector(".viewbar"));
+  /** where the pinned original's picture sits in the window (once pinned): the results' pictures snap to it */
+  function refTop() {
+    const col = $("orig"), pic = col.querySelector(".pic");
+    if (!pic) return;
+    const pinned = parseFloat(getComputedStyle(col).top) || 0, inCol = pic.getBoundingClientRect().top - col.getBoundingClientRect().top + col.scrollTop;
+    document.body.style.setProperty("--ref-top", `${Math.round(pinned + inCol)}px`);
+  }
+  addEventListener("resize", refTop);
 
   // ------------------------------------------------------------------ People vs Claude
   async function loadRatings() { ratings = await (await fetch("/api/ratings")).json(); }
@@ -482,6 +499,7 @@
   function view(v) {
     document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === v)));
     $("v-rate").hidden = v !== "rate"; $("v-agree").hidden = v !== "agree";
+    document.body.classList.toggle("rating", v === "rate" && !!$("orig").querySelector(".pic"));
     history.replaceState(null, "", v === "agree" ? "#agree" : "#rate");
     if (v === "agree") loadRatings().then(agree, () => ($("a-n").textContent = "–"));
   }
