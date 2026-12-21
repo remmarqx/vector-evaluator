@@ -261,8 +261,11 @@ Performance Analysis page:
   (most 1st places, its average Combined, Accuracy, Visual and Editability), the methods by 1st places (top 5, or all),
   the 1st place on each image with its scores (click an image for its whole ranking; *Report* opens its full report), and
   the time: the whole set and each image (sets run before Dec 21, 2026 have no times: their slowest engine's time is shown
-  as "≥"). Open it after a set from *Show the results summary* or *View report ▾ → This set's results* (an unrecorded set
-  is read from the evaluator tab), or from *Results summary* on the Reports page's Sets; a picker switches sets.
+  as "≥"). Open it any time from *View report ▾ → Set results* (it opens on the last set run, remembered across reloads),
+  after a set from *Show the results summary*, or from *Results summary* on the Reports page's Sets; a picker switches
+  sets. Results last across restarts: recorded sets are in the reports database; a set run with *Record in Reports* off
+  is kept in this browser (IndexedDB, `saved-sets.js`, the newest 10; *Forget this set* removes one). Clearing the
+  browser's site data removes those, and they're only in the browser that ran them.
 - **Imports**: each recorded image with its date, time, how many reports (imports and sets) used it, and its best
   method and combined score.
 - **Sets**: each set with its date, time, its images (each a link to its section of the set report) and the method with

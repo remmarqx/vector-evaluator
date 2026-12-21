@@ -236,20 +236,18 @@ ul{margin:4px 0;padding-left:20px}`;
   const viewBtn = $("report-open");
   /** an import started (gen: its image) or finished (done: View report ready) */
   const viewItem = (title, sub, ready) => { viewBtn.disabled = !ready; viewBtn.innerHTML = `<b>${esc(title)}</b><span>${esc(sub)}</span>`; };
-  /** the last set's results page: a new tab, from the database (recorded) or from this page (set-results.html reads
-   *  lastSetData) */
-  let lastResults = null;
-  const resultsBtn = $("results-open");
+  /** the Set results page in a new tab, on the last set run (remembered across reloads: "?id=<report>" if recorded,
+   *  "?local=<key>" if kept in this browser), else on the newest recorded set */
   function results() {
     $("view-menu").open = false;
-    if (lastResults) window.open(lastResults.id ? `set-results.html?id=${encodeURIComponent(lastResults.id)}` : "set-results.html?live=1", "_blank");
+    let last = "";
+    try { last = localStorage.getItem("lastSetResults") || ""; } catch {}
+    window.open(`set-results.html${last}`, "_blank");
   }
-  resultsBtn.addEventListener("click", results);
+  $("results-open").addEventListener("click", results);
   document.addEventListener("click", (e) => e.target.closest("[data-results]") && results());
   function importing(done) {
     lastSet = null;
-    lastResults = null;
-    resultsBtn.hidden = true;
     viewItem("This image's report", done ? `${state.name}: scores, why results fail, Claude's review, the Ranking, pictures` : "Ready once the import is done", done);
   }
   async function one() {
@@ -334,12 +332,14 @@ ul{margin:4px 0;padding-left:20px}`;
     const data = { images: reports, summary: summary(reports), started: new Date(t0).toISOString(), took: Date.now() - t0 }, html = page(`Evaluator report: ${reports.length} images`, setHTML(reports), data);
     let note = "Not recorded (Record in Reports was off)", setId = null;
     if (RECORD.checked) note = await save(html, reports, "set").then((m) => ((setId = m.id), RECORDED), (e) => `Not recorded: ${esc(e.message)}`);
-    lastResults = { id: setId, data, html };
+    // its results, kept for the Set results page: in the database if recorded, else in this browser
+    let where = setId ? `?id=${encodeURIComponent(setId)}` : null;
+    if (!setId) where = await SavedSets.put({ made: data.started, data, html }).then((key) => `?local=${encodeURIComponent(key)}`, () => null);
+    try { if (where) localStorage.setItem("lastSetResults", where); } catch {}
     lastSet = [`Report: ${reports.length} image${reports.length === 1 ? "" : "s"}`, html, data, `evaluator-report-${reports.length}-images-${new Date().toISOString().slice(0, 10)}`, note];
     viewItem("This set's report", `${reports.length} image${reports.length === 1 ? "" : "s"}: each method across them, then each image`, true);
     $("file-text").innerHTML = `Set: ${reports.length} of ${files.length} images done <span class="mono">· report ready${RECORD.checked ? ", recorded" : ""}</span> ` +
-      `<button class="btn small" type="button" data-results>Show the results summary</button>`;
-    $("results-open").hidden = false;
+      (where ? `<button class="btn small" type="button" data-results>Show the results summary</button>` : `<span class="mono">· its results couldn't be kept (browser storage refused)</span>`);
   }
 
   // the report page's buttons
@@ -353,13 +353,8 @@ ul{margin:4px 0;padding-left:20px}`;
   const rebuild = (data, kind) => kind === "set"
     ? page(`Evaluator report: ${data.images.length} images`, setHTML(data.images), { images: data.images, summary: summary(data.images) })
     : page(`Evaluator report: ${data.image}`, imageHTML(data), data);
-  /** for set-results.html: the last set's data, its report page, and its id if recorded */
-  const lastSetData = () => lastResults && { data: lastResults.data, id: lastResults.id, html: lastResults.html };
-  return { one, set, collect, summary, record, importing, rebuild, lastSetData };
+  return { one, set, collect, summary, record, importing, rebuild };
 })();
-
-/** for set-results.html (window.opener.lastSetData()): a const isn't on window, a function is */
-function lastSetData() { return Report.lastSetData(); }
 
 // the Import and View report menus: one open at a time, shut by a choice, a click outside or Escape
 const importMenu = $("import-menu");

@@ -65,6 +65,7 @@
   <span class="brand">Vector Evaluator</span>
   <label class="muted" for="pick">Set</label><select id="pick" aria-label="Which set"></select>
   <span class="grow"></span>
+  <button class="btn small" type="button" id="forget" hidden title="Remove this set's results from this browser">Forget this set</button>
   <a class="btn small" id="full" href="#" target="_blank" rel="noopener">Open the set's full report</a>
   <a class="btn small" href="reports.html" target="_blank" rel="noopener">All reports</a>
 </header>
@@ -105,6 +106,7 @@
   </div>
   <p class="gone" id="gone" hidden></p>
 </main>
+<script src="saved-sets.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -193,7 +195,8 @@
   function show(s) {
     set = s;
     const ims = s.data.images, engines = new Set(ims.flatMap((im) => rankOf(im).filter((r) => !r.benchmark).map((r) => r.engine)));
-    $("sub").textContent = `${ims.length} image${ims.length === 1 ? "" : "s"} · ${engines.size} methods · ${s.made ? `run ${when(s.made)}` : "this session's set (not recorded)"}`;
+    $("sub").textContent = `${ims.length} image${ims.length === 1 ? "" : "s"} · ${engines.size} methods · ${s.made ? `run ${when(s.made)}` : "not recorded"}${s.local ? " · not recorded in Reports, kept in this browser" : ""}`;
+    $("forget").hidden = !s.local;
     $("full").hidden = !s.fullUrl;
     if (s.fullUrl) $("full").href = s.fullUrl;
     $("body").hidden = false; $("gone").hidden = true;
@@ -210,25 +213,47 @@
     show({ id, made, data: JSON.parse(m[1]), fullUrl: `/api/reports/${id}` });
   }
 
+  /** a set kept in this browser (run with Record in Reports off) */
+  let fullBlob = null;
+  async function loadLocal(key) {
+    const s = await SavedSets.get(key);
+    if (!s) throw new Error("it's no longer kept in this browser");
+    if (fullBlob) URL.revokeObjectURL(fullBlob);
+    fullBlob = URL.createObjectURL(new Blob([s.html], { type: "text/html" }));
+    show({ id: null, local: key, made: s.made, data: s.data, fullUrl: fullBlob });
+  }
+
+  // the picker: recorded sets (the reports database) and sets kept in this browser, newest first
+  let sets = [], locals = [];
+  async function fill() {
+    try { sets = (await (await fetch("/api/reports")).json()).filter((r) => r.kind === "set" && !r.archived); } catch { sets = []; }
+    try { locals = await SavedSets.list(); } catch { locals = []; }
+    const all = [...sets.map((r) => ({ v: `id:${r.id}`, made: r.made, t: `${when(r.made)} · ${r.images.length} images` })),
+      ...locals.map((s) => ({ v: `local:${s.key}`, made: s.made, t: `${when(s.made)} · ${s.data.images.length} images · not recorded (this browser)` }))]
+      .sort((a, b) => b.made.localeCompare(a.made));
+    $("pick").innerHTML = all.map((o) => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join("");
+    return all;
+  }
+  function open(v) {
+    if (!v) return fail("No sets yet. Run one from the evaluator's Import Image ▾ → Set of images…, then come back.");
+    $("pick").value = v;
+    const [kind, key] = [v.slice(0, v.indexOf(":")), v.slice(v.indexOf(":") + 1)];
+    history.replaceState(null, "", `?${kind}=${encodeURIComponent(key)}`);
+    return (kind === "local" ? loadLocal(key) : loadSet(key, sets.find((r) => r.id === key)?.made))
+      .catch((e) => fail(`The set couldn't be read (${e.message}).${kind === "id" ? " Is serve.py running?" : ""}`));
+  }
+  $("pick").addEventListener("change", () => open($("pick").value));
+  $("forget").addEventListener("click", async () => {
+    if (!set?.local || !confirm("Forget this set's results? They're kept only in this browser (not in Reports), so they can't be brought back.")) return;
+    await SavedSets.remove(set.local).catch((e) => alert(`It couldn't be forgotten: ${e.message}`));
+    open((await fill())[0]?.v);
+  });
+
   (async () => {
-    // this session's set, not recorded: from the evaluator that opened this tab
-    let live = null;
-    try { live = q.get("live") && window.opener?.lastSetData?.(); } catch {}
-    if (live) live = { id: null, made: null, data: live.data, fullUrl: live.id ? `/api/reports/${live.id}` : URL.createObjectURL(new Blob([live.html], { type: "text/html" })) };
-    let sets = [];
-    try { sets = (await (await fetch("/api/reports")).json()).filter((r) => r.kind === "set" && !r.archived); } catch {}
-    $("pick").innerHTML = (live ? `<option value="">This session's set (${live.data.images.length} images, not recorded)</option>` : "") +
-      sets.map((r) => `<option value="${esc(r.id)}">${esc(when(r.made))} · ${r.images.length} images</option>`).join("");
-    $("pick").addEventListener("change", () => {
-      const id = $("pick").value;
-      history.replaceState(null, "", id ? `?id=${encodeURIComponent(id)}` : "?live=1");
-      (id ? loadSet(id, sets.find((r) => r.id === id)?.made) : Promise.resolve(show(live))).catch((e) => fail(`The set couldn't be read (${e.message}).`));
-    });
-    const want = q.get("id") || (!live && sets[0]?.id);
-    if (live && !q.get("id")) return show(live);
-    if (!want) return fail("No sets yet. Run one from the evaluator's Import Image ▾ → Set of images…, then come back.");
-    $("pick").value = want;
-    await loadSet(want, sets.find((r) => r.id === want)?.made).catch((e) => fail(`The set couldn't be read (${e.message}). Is serve.py running?`));
+    const all = await fill();
+    const want = q.get("id") ? `id:${q.get("id")}` : q.get("local") ? `local:${q.get("local")}` : all[0]?.v;
+    // (a set asked for but gone, deleted or archived: the newest instead)
+    open(all.some((o) => o.v === want) || want?.startsWith("id:") ? want : all[0]?.v);
   })();
 })();
 </script>
