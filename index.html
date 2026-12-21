@@ -25,7 +25,6 @@
         <label for="file"><b>Single image…</b><span>PNG, JPG or SVG, through the chosen engines</span></label>
         <label for="report-files"><b>Set of images…</b><span>Several, one after another, with one set report</span></label>
         <label class="check" title="Each import's report (and each set's) is saved to the Reports page when it's done"><input type="checkbox" id="report-record" checked> Record in Reports</label>
-        <a href="reports.html" target="_blank" rel="noopener">All reports</a>
       </div>
     </details>
     <input id="file" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg,image/svg+xml,.svg" hidden>
@@ -36,7 +35,14 @@
     <button class="btn small cycle" id="standard" type="button" data-standard="vm" aria-label="Evaluation standard: Vector Metrics. Click for AI Assisted"
       title="Showing Vector Metrics: 14 checks scored 1–5, grouped into 9 weighted criteria. Click for AI Assisted">Vector Metrics</button>
     <button class="btn small" id="rank-open" aria-expanded="false" aria-controls="rank" title="Rank the results on accuracy, visual quality and editability">Ranking</button>
-    <button class="btn small" id="report-open" type="button" disabled title="The report of the last import (or set), when it's done">View report</button>
+    <!-- View report: the current import's report (the image's, or the set's) when it's done, and every report so far -->
+    <details class="menu" id="view-menu">
+      <summary class="btn small" title="This import's report, or all of them">View report <span class="caret" aria-hidden="true">▾</span></summary>
+      <div class="menu-list">
+        <button type="button" id="report-open" disabled><b>This image's report</b><span>Ready once an import is done</span></button>
+        <a href="reports.html" target="_blank" rel="noopener"><b>All reports</b><span>Every recorded import and set</span></a>
+      </div>
+    </details>
     <button class="btn small" id="details" aria-pressed="false" title="Dock the scoring details under every result to just the score, or show them all">Show all details</button>
     <!-- the canvas background, two pairs: Checker or Wireframe, Light or Dark; the one in use is pressed -->
     <div class="seg" id="views" role="group" aria-label="Canvas background">
@@ -133,9 +139,16 @@
         for smudges, stray shapes, color bleed, jagged edges and broken borders) and <b>Editability</b> 20% (the largest
         color area is recolored in the SVG: did all of it change, and nothing else?). 100 = no issues, 80 = minor,
         50 = major, 0 = unusable; within 2 points is a tie.</p>
-      <p>Every method is listed twice: <b>Removed</b> (background taken out) and <b>Kept</b>, each scored against the
-        matching original. Vectorizer.AI is the benchmark: scored the same way, shown under the line, never ranked.</p>
+      <p>Each method has two results: <b>Removed</b> (background taken out) and <b>Kept</b>, each scored against the
+        matching original. The switch above shows both in one list, or one of them. Vectorizer.AI is the benchmark:
+        scored the same way, shown under the line, never ranked.</p>
       <p>Click a result for why it fails and to type your own Visual or Editability score.</p>
+    </div>
+    <!-- which results: both backgrounds in one list, or one of them (places counted within what's shown) -->
+    <div class="seg rk-show" id="rank-show" role="group" aria-label="Background">
+      <button type="button" data-show="both" aria-pressed="true">Both</button>
+      <button type="button" data-show="removed" aria-pressed="false" title="Background removed">Removed</button>
+      <button type="button" data-show="preserved" aria-pressed="false" title="Background kept">Kept</button>
     </div>
     <p class="muted small rk-status" id="rank-status"></p>
     <ol class="rank-list" id="rank-list"></ol>

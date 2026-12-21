@@ -175,8 +175,9 @@ the revision the app uses. Same: it says so and changes nothing. Different: it l
 results on the team's Ranking Criterias sheet: **combined = 0.50 × Accuracy to original + 0.30 × Blind visual quality +
 0.20 × SVG editability**, each 0-100. Its ⓘ explains it in plain words. Laid out like Vexel's ranking, cut to what a side
 panel needs: a place badge (1 gold, 2 silver, 3 bronze), the name with its tags, and a bar with the combined score, and
-under it the three scores. Both modes are in one list, each result tagged **Removed** (background taken out) or
-**Kept**, each scored against the matching original. A combined score shows only once all three are in; scores within
+under it the three scores. A **Both | Removed | Kept** switch under the title shows both modes in one list (each
+result tagged **Removed**, background taken out, or **Kept**, each scored against the matching original), or one of
+them, with places counted within what's shown; it's remembered in this browser. A combined score shows only once all three are in; scores within
 2 points share a place (`2=`). Click a result (or Enter) for its details: why it fails, the editability test, and the
 boxes for your own scores.
 
@@ -199,10 +200,10 @@ on the next import.
 
 ## Developer report
 
-**Import Image ▾** (top bar) asks what to import: **Single image…** or **Set of images…**; below them, **Record in
-Reports** (on by default) and **All reports**. The report of what was imported is made when it's done, and shown only
-when asked: **View report** (top bar) is greyed out while an import runs, then opens it at will (*View set report* after
-a set). It's written for the people who build the vectorizers (and for AI training):
+**Import Image ▾** (top bar) asks what to import: **Single image…** or **Set of images…**, and below them **Record in
+Reports** (on by default). The report of what was imported is made when it's done, and shown only when asked:
+**View report ▾** (top bar) offers **This image's report** (greyed out while an import runs; *This set's report* after a
+set) and **All reports** (the Reports page, in a new tab). It's written for the people who build the vectorizers (and for AI training):
 
 - **A single image**: one HTML page with each output's scores (Accuracy, Visual, Editability, combined), why it fails in plain
   words and technically (each metric, what was measured, its gates), Claude's review and the places it marked, the AI
@@ -234,7 +235,7 @@ when it starts. To back it up, copy that file while the app is stopped; any SQLi
 - **every set**, while it's on too, even one stopped early (with each image's own full report).
 Viewing a report never records it again; the report page says whether it's recorded.
 
-**Import Image ▾ → All reports** (or http://localhost:8765/reports.html) has three views, laid out like Vexel's Method
+**View report ▾ → All reports** (or http://localhost:8765/reports.html) has three views, laid out like Vexel's Method
 Performance Analysis page:
 - **Methods**: every output of every report that isn't archived, per method and mode (each image counted once, from its
   latest report). Two cards: the outcomes (scored, input rejections, failures and timeouts) and how many methods scored

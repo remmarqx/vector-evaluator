@@ -1068,7 +1068,9 @@ const RANK_W = { a: 0.5, v: 0.3, e: 0.2 };
 const TIE = 2; // (points: this close or closer is a tie, as in BP-3)
 const ANCHOR = [0, 25, 50, 80, 100]; // (a 1-5 rating on the sheet's 0-100 anchors; halves fall between)
 const anchored = (x) => { const i = Math.min(3, Math.floor(x - 1)); return Math.round(ANCHOR[i] + (ANCHOR[i + 1] - ANCHOR[i]) * (x - 1 - i)); };
-const rank = { open: false, mode: "removed", typed: {}, why: new Set() }; // (why: results whose details are open)
+// (why: results whose details are open; show: the background(s) the list shows, "both", "removed" or "preserved")
+const rank = { open: false, mode: "removed", typed: {}, why: new Set(), show: "both" };
+try { const v = localStorage.getItem("rankShow"); if (["both", "removed", "preserved"].includes(v)) rank.show = v; } catch {}
 /** a new image: its typed scores and open details start over */
 function newRank() {
   rank.typed = {};
@@ -1098,7 +1100,8 @@ function renderRank() {
   $("rank-status").innerHTML = !state.img ? "" : ai?.status === "running" ? "Claude is reviewing the results now (a minute or two): Visual fills in after."
     : ai?.status === "error" ? `<span class="fail">Claude's review failed: ${esc(ai.error)}</span>` : !ai ? "Visual fills in once every engine has finished and Claude has looked." : "";
   if (!state.img) return (list.innerHTML = '<li class="muted small">Import an image to rank its results.</li>');
-  const rows = MODES.flatMap((m) => rankRows(false, m.id)).sort((x, y) => (y.c ?? -1) - (x.c ?? -1) || x.label.localeCompare(y.label) || x.mode.localeCompare(y.mode));
+  const shownModes = MODES.filter((m) => rank.show === "both" || m.id === rank.show);
+  const rows = shownModes.flatMap((m) => rankRows(false, m.id)).sort((x, y) => (y.c ?? -1) - (x.c ?? -1) || x.label.localeCompare(y.label) || x.mode.localeCompare(y.mode));
   let place = 0, prev = null;
   list.innerHTML = rows.map((row) => {
     const tie = row.c != null && prev != null && prev - row.c <= TIE; // (a tie shares the place above)
@@ -1106,7 +1109,7 @@ function renderRank() {
     return rowHTML(row, row.c == null ? null : place, tie);
   }).join("") +
     // the benchmark: scored the same way, never ranked among the methods
-    MODES.flatMap((m) => rankRows(true, m.id)).map((row) => rowHTML(row, null, false, true)).join("");
+    shownModes.flatMap((m) => rankRows(true, m.id)).map((row) => rowHTML(row, null, false, true)).join("");
   if (a) list.querySelector(`input[data-id="${a[0]}"][data-k="${a[1]}"]`)?.focus();
   const tech = document.body.classList.contains("why-tech-on");
   list.querySelectorAll(".why-switch button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.tech === "1") === tech)));
@@ -1147,6 +1150,15 @@ function openRank(on) {
 $("rank-open").addEventListener("click", () => openRank(!rank.open));
 $("rank-close").addEventListener("click", () => { openRank(false); $("rank-open").focus(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rank.open) { openRank(false); $("rank-open").focus(); } });
+// Both | Removed | Kept: which results the list shows (remembered in this browser)
+const showRank = (v) => {
+  rank.show = v;
+  $("rank-show").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.show === v)));
+  try { localStorage.setItem("rankShow", v); } catch {}
+  renderRank();
+};
+$("rank-show").addEventListener("click", (e) => { const b = e.target.closest("[data-show]"); if (b) showRank(b.dataset.show); });
+$("rank-show").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.show === rank.show)));
 // the ⓘ: how the ranking works, shut by a second click, Escape or a click elsewhere
 const about = (on) => { $("rank-about").hidden = !on; $("rank-info").setAttribute("aria-expanded", String(on)); };
 $("rank-info").addEventListener("click", () => about($("rank-about").hidden));

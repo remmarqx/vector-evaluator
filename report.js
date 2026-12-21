@@ -230,18 +230,17 @@ ul{margin:4px 0;padding-left:20px}`;
     $("report-view").hidden = true;
     $("rv-frame").srcdoc = "";
     hold(false);
-    $("report-open").focus();
+    $("view-menu").querySelector("summary").focus();
   }
 
   // View report: the last set's report if a set was the last thing imported, else this image's, as it stands now
   let lastSet = null;
   const viewBtn = $("report-open");
   /** an import started (gen: its image) or finished (done: View report ready) */
+  const viewItem = (title, sub, ready) => { viewBtn.disabled = !ready; viewBtn.innerHTML = `<b>${esc(title)}</b><span>${esc(sub)}</span>`; };
   function importing(done) {
     lastSet = null;
-    viewBtn.disabled = !done;
-    viewBtn.textContent = "View report";
-    viewBtn.title = done ? "This image's report: scores, why results fail, Claude's review, the Ranking, pictures" : "Ready once the import is done";
+    viewItem("This image's report", done ? `${state.name}: scores, why results fail, Claude's review, the Ranking, pictures` : "Ready once the import is done", done);
   }
   async function one() {
     if (!state.img) return;
@@ -249,7 +248,11 @@ ul{margin:4px 0;padding-left:20px}`;
     const note = recordedGen.gen === state.gen ? RECORDED : RECORD.checked ? "Being recorded (when Claude's review is done)…" : "Not recorded (Record in Reports is off)";
     view(`Report: ${d.image}`, page(`Evaluator report: ${d.image}`, imageHTML(d), d), d, `${safe(d.image)}-evaluator-report`, note);
   }
-  viewBtn.addEventListener("click", () => (lastSet ? view(...lastSet) : one().catch((e) => alert(`The report couldn't be made: ${e.message}`))));
+  viewBtn.addEventListener("click", () => {
+    $("view-menu").open = false;
+    if (lastSet) view(...lastSet);
+    else one().catch((e) => alert(`The report couldn't be made: ${e.message}`));
+  });
 
   /** where one image stands while it runs: its results ready (measured or failed) of all, then Claude's review */
   function progress() {
@@ -322,9 +325,7 @@ ul{margin:4px 0;padding-left:20px}`;
     let note = "Not recorded (Record in Reports was off)";
     if (RECORD.checked) note = await save(html, reports, "set").then(() => RECORDED, (e) => `Not recorded: ${esc(e.message)}`);
     lastSet = [`Report: ${reports.length} image${reports.length === 1 ? "" : "s"}`, html, data, `evaluator-report-${reports.length}-images-${new Date().toISOString().slice(0, 10)}`, note];
-    viewBtn.disabled = false;
-    viewBtn.textContent = "View set report";
-    viewBtn.title = `The set's report: ${reports.length} image${reports.length === 1 ? "" : "s"}, each method across them`;
+    viewItem("This set's report", `${reports.length} image${reports.length === 1 ? "" : "s"}: each method across them, then each image`, true);
     $("file-text").innerHTML = `Set: ${reports.length} of ${files.length} images done <span class="mono">· report ready${RECORD.checked ? ", recorded" : ""}</span>`;
   }
 
@@ -337,10 +338,13 @@ ul{margin:4px 0;padding-left:20px}`;
   return { one, set, collect, summary, record, importing };
 })();
 
-// the Import menu: shut once a file is picked (or on a click outside it, or Escape)
+// the Import and View report menus: one open at a time, shut by a choice, a click outside or Escape
 const importMenu = $("import-menu");
-document.addEventListener("click", (e) => importMenu.open && !e.target.closest("#import-menu") && (importMenu.open = false));
-importMenu.addEventListener("keydown", (e) => e.key === "Escape" && ((importMenu.open = false), importMenu.querySelector("summary").focus()));
+for (const menu of [importMenu, $("view-menu")]) {
+  document.addEventListener("click", (e) => menu.open && !e.target.closest(`#${menu.id}`) && (menu.open = false));
+  menu.addEventListener("keydown", (e) => e.key === "Escape" && ((menu.open = false), menu.querySelector("summary").focus()));
+}
+$("view-menu").querySelector(".menu-list a").addEventListener("click", () => ($("view-menu").open = false));
 $("file").addEventListener("click", () => (importMenu.open = false));
 $("report-files").addEventListener("change", (e) => {
   const files = [...e.target.files];
