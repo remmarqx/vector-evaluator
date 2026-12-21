@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blind rating · Vector Evaluator</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  /* people rate a recorded image's outputs without seeing which method made them, on Claude's own scale; then see how
+     their ratings compare with Claude's (the calibration Claude's blind rating has been waiting for) */
+  .rp-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 3; }
+  .rp-top .brand { font-weight: 700; font-size: 15px; }
+  .rp-top a { text-decoration: none; }
+  .rp-top .grow { flex: 1; }
+  .rp-top input { width: 160px; }
+  .br { max-width: 1240px; margin: 0 auto; padding: 20px 24px 64px; }
+  .br h1 { font-size: 26px; letter-spacing: -0.02em; margin: 4px 0 4px; }
+  .br h2 { font-size: 16px; margin: 0; }
+  .lead, .muted { color: var(--muted); }
+  .lead { max-width: 920px; line-height: 1.55; margin: 0 0 12px; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; }
+  .row select { max-width: 460px; }
+  .scale { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; font-size: 12px; }
+  .scale div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; color: var(--muted); }
+  .scale b { color: var(--fg); font-size: 14px; margin-right: 4px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .card.orig { border-color: var(--accent); }
+  .card.done { border-color: var(--ok); }
+  .pic { aspect-ratio: 1; display: grid; place-items: center; border-radius: 8px; overflow: hidden;
+    background: repeating-conic-gradient(var(--check, #e9ecef) 0 25%, transparent 0 50%) 0 0 / 16px 16px; cursor: zoom-in; }
+  .pic img { max-width: 100%; max-height: 100%; }
+  .card-top { display: flex; align-items: baseline; gap: 8px; }
+  .card-top .letter { font-size: 18px; font-weight: 700; }
+  .stars { display: flex; gap: 4px; border: 0; padding: 0; margin: 0; }
+  .stars legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .stars label { flex: 1; text-align: center; border: 1px solid var(--line); border-radius: 6px; padding: 5px 0; cursor: pointer; font-weight: 600; font-size: 13px; }
+  .stars input { position: absolute; opacity: 0; pointer-events: none; }
+  .stars input:checked + span { color: #fff; }
+  .stars label:has(input:checked) { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .stars label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .card label.chk { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .card input.note { font-size: 12px; width: 100%; box-sizing: border-box; }
+  .reveal { font-size: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .reveal b { display: block; font-size: 13px; }
+  .diff-0 { color: var(--ok); } .diff-1 { color: #b7791f; } .diff-2 { color: var(--error); }
+  .bar-save { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 12px 0; margin-top: 14px; background: linear-gradient(transparent, var(--bg, #f6f7f9) 30%); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 0 0 14px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .stat .k { font-size: 12px; color: var(--muted); }
+  .stat .big { font-size: 24px; font-weight: 700; margin: 4px 0 2px; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin: 0 0 14px; overflow: hidden; }
+  .box-head { padding: 14px 18px 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 8px 12px; border-top: 1px solid var(--line); text-align: left; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .gone { padding: 40px; text-align: center; color: var(--muted); }
+  dialog.zoom { border: 0; border-radius: 12px; padding: 12px; max-width: 92vw; }
+  dialog.zoom img { max-width: 88vw; max-height: 82vh; display: block; background: repeating-conic-gradient(#e9ecef 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
+  dialog.zoom::backdrop { background: rgba(0, 0, 0, 0.5); }
+</style>
+</head>
+<body>
+<header class="rp-top">
+  <span class="brand">Vector Evaluator</span>
+  <div class="seg" role="group" aria-label="View"><button type="button" data-view="rate" aria-pressed="true">Rate</button><button type="button" data-view="agree" aria-pressed="false">People vs Claude</button></div>
+  <span class="grow"></span>
+  <label class="muted" for="rater">Your name</label><input id="rater" autocomplete="name" placeholder="Required to rate" maxlength="60">
+  <a class="btn small" href="reports.html" target="_blank" rel="noopener">All reports</a>
+</header>
+<main class="br">
+  <section id="v-rate">
+    <h1>Blind rating</h1>
+    <p class="lead">Rate how good each vector result looks next to the original, <b>without knowing which method made it</b>:
+      the results are shuffled and lettered, the same way Claude sees them. Use Claude's own 1–5 scale below. Once you save,
+      the methods' names and Claude's ratings are shown, and your ratings join the <b>People vs Claude</b> comparison, which
+      shows whether Claude's blind rating (30% of the Ranking's Combined score) agrees with people's. Nothing here changes a
+      report, a score or the Ranking.</p>
+    <div class="row">
+      <label class="muted" for="pick">Image</label><select id="pick" aria-label="Recorded image"></select>
+      <button class="btn small" type="button" id="next">Next image to rate</button>
+      <div class="seg" role="group" aria-label="Background mode"><button type="button" data-mode="removed" aria-pressed="true">Background removed</button><button type="button" data-mode="preserved" aria-pressed="false">Background kept</button></div>
+    </div>
+    <div class="scale" aria-label="The rating scale">
+      <div><b>5</b>As good as a professional redraw</div><div><b>4</b>Small flaws you'd only spot up close</div>
+      <div><b>3</b>Noticeable flaws, but acceptable</div><div><b>2</b>Clear flaws: needs fixing</div><div><b>1</b>Unusable</div>
+    </div>
+    <div class="grid" id="grid"></div>
+    <p class="gone" id="r-gone" hidden></p>
+    <div class="bar-save" id="save-bar" hidden><button class="btn primary" type="button" id="save">Save and reveal</button><span class="muted" id="save-note"></span></div>
+  </section>
+  <section id="v-agree" hidden>
+    <h1>People vs Claude</h1>
+    <p class="lead">Every blind rating people saved, next to Claude's blind rating of the same result (the mean of its two
+      passes). <b>Agree</b>: within half a point; <b>close</b>: within one point. If people and Claude agree on most results
+      over many ratings, Claude's rating can be trusted; where they differ, the table shows which methods Claude over- or
+      under-rates. Whether that's enough to rely on Claude is the team's decision.</p>
+    <div class="cards">
+      <div class="stat"><div class="k">Ratings</div><div class="big" id="a-n"></div><div class="muted" id="a-n-sub"></div></div>
+      <div class="stat"><div class="k">Agree with Claude</div><div class="big" id="a-agree"></div><div class="muted" id="a-close"></div></div>
+      <div class="stat"><div class="k">People minus Claude, on average</div><div class="big" id="a-diff"></div><div class="muted" id="a-diff-sub"></div></div>
+      <div class="stat"><div class="k">Same logo?</div><div class="big" id="a-logo"></div><div class="muted">People and Claude answer the same</div></div>
+    </div>
+    <section class="box"><div class="box-head"><h2>By method</h2></div>
+      <table><thead><tr><th>Method</th><th class="n">Ratings</th><th class="n">People</th><th class="n">Claude</th><th class="n">Difference</th><th class="n">Agree</th></tr></thead><tbody id="a-methods"></tbody></table></section>
+    <section class="box"><div class="box-head"><h2>By person</h2></div>
+      <table><thead><tr><th>Person</th><th class="n">Ratings</th><th class="n">Difference from Claude</th><th class="n">Agree</th><th class="n">Close</th></tr></thead><tbody id="a-raters"></tbody></table></section>
+    <section class="box"><div class="box-head"><h2>Biggest disagreements</h2></div>
+      <table><thead><tr><th>Image</th><th>Method</th><th>Person</th><th class="n">People</th><th class="n">Claude</th><th></th></tr></thead><tbody id="a-worst"></tbody></table></section>
+  </section>
+</main>
+<dialog class="zoom" id="zoom"><img alt=""><form method="dialog"><button class="btn small" style="margin-top:8px">Close</button></form></dialog>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const DATA = /<script type="application\/json" id="evaluator-data">([\s\S]*?)<\/script>/;
+  const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const fmt = (x, d = 1) => (x == null ? "–" : (Math.round(x * 10 ** d) / 10 ** d).toString());
+  const sign = (x) => (x == null ? "–" : `${x > 0 ? "+" : ""}${fmt(x)}`);
+  const pct = (a, n) => (n ? `${Math.round((a / n) * 100)}%` : "–");
+  const store = (k, v) => { try { v === undefined ? (v = localStorage.getItem(k)) : localStorage.setItem(k, v); } catch {} return v; };
+  const modeOf = (o) => (o.id.endsWith("-removed") ? "removed" : "preserved");
+  const nameOf = (o) => (o.method ? `Vexel API · ${o.method.split(" (ran")[0]}` : o.engine);
+
+  let images = [], ratings = [], report = null, shown = [], mode = store("rateMode") === "preserved" ? "preserved" : "removed";
+  $("rater").value = store("rater") || "";
+  const rater = () => $("rater").value.trim();
+  $("rater").addEventListener("change", () => { store("rater", rater()); fillPick(); draw(); });
+
+  /** the same shuffle for the same person, image and mode (a reload keeps the letters), unlike anyone else's */
+  function shuffled(list, seed) {
+    let h = 2166136261;
+    for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    const rnd = () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296;
+    const a = [...list];
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  const mine = (rid) => ratings.filter((r) => r.rater === rater() && r.report === rid);
+
+  // ------------------------------------------------------------------ Rate
+  /** every recorded image with its own report (imports, and the images of sets recorded since Dec 16) */
+  async function loadImages() {
+    const all = await (await fetch("/api/reports")).json();
+    images = all.filter((r) => !r.archived).flatMap((r) => r.kind === "import" ? [{ id: r.id, name: r.images[0].name, made: r.made }]
+      : r.kind === "set" ? r.images.filter((i) => i.part).map((i) => ({ id: i.part, name: i.name, made: r.made, set: true })) : []);
+  }
+  function fillPick() {
+    const keep = $("pick").value;
+    $("pick").innerHTML = images.map((im) => { const n = mine(im.id).length;
+      return `<option value="${esc(im.id)}">${esc(im.name)} · ${esc(when(im.made))}${im.set ? " · set" : ""}${n ? ` · you rated ${n}` : ""}</option>`; }).join("");
+    if (keep) $("pick").value = keep;
+  }
+  async function open(id) {
+    $("grid").innerHTML = ""; $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "Loading…";
+    const res = await fetch(`/api/reports/${encodeURIComponent(id)}`);
+    const m = res.ok && DATA.exec(await res.text());
+    if (!m) { report = null; $("r-gone").textContent = "This image's report couldn't be read."; return; }
+    report = { id, data: JSON.parse(m[1]) };
+    store("rateImage", id);
+    draw();
+  }
+  function draw() {
+    document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+    if (!report) return;
+    const d = report.data, outs = d.outputs.filter((o) => o.picture && modeOf(o) === mode);
+    if (!rater()) { $("grid").innerHTML = ""; $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "Type your name at the top first: each person's ratings are kept apart."; return; }
+    if (!outs.length) { $("grid").innerHTML = ""; $("save-bar").hidden = true; $("r-gone").hidden = false; $("r-gone").textContent = "This image's report has no pictures of its results in this mode."; return; }
+    $("r-gone").hidden = true;
+    const done = new Map(mine(report.id).map((r) => [r.output, r]));
+    shown = shuffled(outs, `${rater()}|${report.id}|${mode}`); // (cards carry their place in this list, never a method's id)
+    const revealed = shown.every((o) => done.has(o.id));
+    $("grid").innerHTML = `<div class="card orig"><div class="card-top"><span class="letter">Original</span><span class="muted">${esc(d.image)}</span></div>` +
+      `<div class="pic" data-zoom><img src="${d.original}" alt="The original"></div><p class="muted small">Compare each result with this. Click a picture to see it larger.</p></div>` +
+      shown.map((o, i) => {
+        const L = String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : ""), r = done.get(o.id), c = o.claude?.rating ?? null;
+        const dif = r && c != null ? r.rating - c : null, cls = dif == null ? "" : Math.abs(dif) <= 0.5 ? "diff-0" : Math.abs(dif) <= 1 ? "diff-1" : "diff-2";
+        return `<div class="card${r ? " done" : ""}" data-out="${i}"><div class="card-top"><span class="letter">${L}</span></div>` +
+          `<div class="pic" data-zoom><img src="${o.picture}" alt="Result ${L}"></div>` +
+          `<fieldset class="stars"><legend>Your rating for result ${L}</legend>${[1, 2, 3, 4, 5].map((n) =>
+            `<label><input type="radio" name="r-${i}" value="${n}"${r?.rating === n ? " checked" : ""}><span>${n}</span></label>`).join("")}</fieldset>` +
+          `<label class="chk"><input type="checkbox" data-k="different"${r && !r.sameLogo ? " checked" : ""}> Could pass for a different logo</label>` +
+          `<input class="note" data-k="note" placeholder="Note (optional)" maxlength="500" value="${esc(r?.note || "")}">` +
+          (revealed ? `<div class="reveal"><b>${esc(nameOf(o))}</b>You: ${r.rating} · Claude: ${fmt(c)}${dif != null ? ` · <span class="${cls}">${sign(dif)}</span>` : ""}</div>` : "") + `</div>`;
+      }).join("");
+    $("save-bar").hidden = false;
+    count();
+  }
+  function count() {
+    const cards = [...$("grid").querySelectorAll("[data-out]")], n = cards.filter((c) => c.querySelector("input[type=radio]:checked")).length;
+    $("save").disabled = !n;
+    $("save").textContent = mine(report.id).length ? "Save" : "Save and reveal";
+    $("save-note").textContent = `${n} of ${cards.length} rated${n < cards.length ? " · the names are shown once every result here is rated" : ""}`;
+  }
+  $("grid").addEventListener("change", count);
+  $("grid").addEventListener("click", (e) => { const p = e.target.closest("[data-zoom]"); if (p) { $("zoom").querySelector("img").src = p.querySelector("img").src; $("zoom").showModal(); } });
+  $("save").addEventListener("click", async () => {
+    const rows = [...$("grid").querySelectorAll("[data-out]")].map((c) => {
+      const o = shown[Number(c.dataset.out)], v = c.querySelector("input[type=radio]:checked");
+      return v && { output: o.id, engine: nameOf(o), mode, rating: Number(v.value), sameLogo: !c.querySelector('[data-k="different"]').checked,
+        note: c.querySelector('[data-k="note"]').value.trim(), claude: o.claude?.rating ?? null, claudeSameLogo: o.claude ? !!o.claude.sameLogo : null };
+    }).filter(Boolean);
+    $("save").disabled = true;
+    const res = await fetch("/api/ratings", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rater: rater(), report: report.id, image: report.data.image, ratings: rows }) }).catch(() => null);
+    if (!res?.ok) { $("save").disabled = false; return alert(`Not saved: ${(await res?.json().catch(() => ({})))?.error || "is serve.py running? Restart it if it's older than this page."}`); }
+    await loadRatings(); fillPick(); draw();
+  });
+  $("next").addEventListener("click", () => {
+    const n = images.find((im) => im.id !== report?.id && !mine(im.id).some((r) => r.mode === mode)) || images.find((im) => !mine(im.id).some((r) => r.mode === mode));
+    if (!n) return alert("You've rated every recorded image in this mode.");
+    $("pick").value = n.id; open(n.id);
+  });
+  $("pick").addEventListener("change", () => open($("pick").value));
+  document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => { mode = b.dataset.mode; store("rateMode", mode); draw(); }));
+
+  // ------------------------------------------------------------------ People vs Claude
+  async function loadRatings() { ratings = await (await fetch("/api/ratings")).json(); }
+  function agree() {
+    const both = ratings.filter((r) => r.claude != null), n = both.length;
+    const d = (r) => r.rating - r.claude, ag = (r) => Math.abs(d(r)) <= 0.5, cl = (r) => Math.abs(d(r)) <= 1;
+    const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+    $("a-n").textContent = ratings.length;
+    $("a-n-sub").textContent = `${new Set(ratings.map((r) => r.rater)).size} people · ${new Set(ratings.map((r) => r.report)).size} images${ratings.length - n ? ` · ${ratings.length - n} with no Claude rating` : ""}`;
+    $("a-agree").textContent = pct(both.filter(ag).length, n);
+    $("a-close").textContent = n ? `Within one point: ${pct(both.filter(cl).length, n)}` : "No ratings to compare yet";
+    const md = avg(both.map(d));
+    $("a-diff").textContent = sign(md);
+    $("a-diff-sub").textContent = md == null ? "" : Math.abs(md) < 0.25 ? "No lean either way" : md > 0 ? "People rate higher than Claude" : "People rate lower than Claude";
+    const logo = ratings.filter((r) => r.claudeSameLogo != null);
+    $("a-logo").textContent = pct(logo.filter((r) => r.sameLogo === r.claudeSameLogo).length, logo.length);
+    const group = (key) => [...both.reduce((m, r) => m.set(key(r), [...(m.get(key(r)) || []), r]), new Map())];
+    $("a-methods").innerHTML = group((r) => `${r.engine}|${r.mode}`).map(([k, rs]) => ({ k, rs, p: avg(rs.map((r) => r.rating)), c: avg(rs.map((r) => r.claude)) }))
+      .sort((a, b) => Math.abs(b.p - b.c) - Math.abs(a.p - a.c)).map(({ k, rs, p, c }) => { const [e, m] = k.split("|");
+        return `<tr><td><b>${esc(e)}</b> <span class="muted">${m === "removed" ? "Background removed" : "Background kept"}</span></td><td class="n">${rs.length}</td><td class="n">${fmt(p)}</td><td class="n">${fmt(c)}</td><td class="n">${sign(p - c)}</td><td class="n">${pct(rs.filter(ag).length, rs.length)}</td></tr>`; }).join("")
+      || `<tr><td colspan="6" class="muted">No ratings yet: rate an image in the Rate view.</td></tr>`;
+    $("a-raters").innerHTML = group((r) => r.rater).map(([who, rs]) => `<tr><td>${esc(who)}</td><td class="n">${rs.length}</td><td class="n">${sign(avg(rs.map(d)))}</td><td class="n">${pct(rs.filter(ag).length, rs.length)}</td><td class="n">${pct(rs.filter(cl).length, rs.length)}</td></tr>`).join("")
+      || `<tr><td colspan="5" class="muted">No ratings yet.</td></tr>`;
+    $("a-worst").innerHTML = [...both].sort((a, b) => Math.abs(d(b)) - Math.abs(d(a))).filter((r) => !cl(r)).slice(0, 15).map((r) =>
+      `<tr><td>${esc(r.image)}</td><td>${esc(r.engine)} <span class="muted">${r.mode === "removed" ? "Removed" : "Kept"}</span>${r.note ? `<br><span class="muted">“${esc(r.note)}”</span>` : ""}</td><td>${esc(r.rater)}</td>` +
+      `<td class="n">${r.rating}</td><td class="n">${fmt(r.claude)}</td><td><a class="btn small" href="/api/reports/${encodeURIComponent(r.report)}" target="_blank" rel="noopener">Report</a></td></tr>`).join("")
+      || `<tr><td colspan="6" class="muted">None more than a point apart.</td></tr>`;
+  }
+  function view(v) {
+    document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === v)));
+    $("v-rate").hidden = v !== "rate"; $("v-agree").hidden = v !== "agree";
+    history.replaceState(null, "", v === "agree" ? "#agree" : "#rate");
+    if (v === "agree") loadRatings().then(agree, () => ($("a-n").textContent = "–"));
+  }
+  document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => view(b.dataset.view)));
+
+  (async () => {
+    try { await Promise.all([loadImages(), loadRatings()]); }
+    catch { $("r-gone").hidden = false; $("r-gone").textContent = "The reports couldn't be read. Is serve.py running? Restart it if it's older than this page."; return; }
+    if (location.hash === "#agree") view("agree");
+    fillPick();
+    if (!images.length) { $("r-gone").hidden = false; $("r-gone").textContent = "No recorded images yet. Import an image with Record in Reports on, then come back."; return; }
+    const want = images.some((im) => im.id === store("rateImage")) ? store("rateImage") : images[0].id;
+    $("pick").value = want; open(want);
+  })();
+})();
+</script>
+</body>
+</html>

@@ -257,6 +257,13 @@ Performance Analysis page:
   click a method for its images (each with a link to its report), and **Export CSV** of the table as shown. The engine
   list has each of Vexel API's methods too (under *Vexel API*, with *All Vexel API methods*). A short intro says what the
   page is for, and an ⓘ beside each card, option and column explains it (on hover, keyboard focus or a tap).
+- **Blind rating** (`blind-rating.html`, from *View report ▾* or the Reports page): people rate a recorded image's results
+  1-5 on Claude's scale without seeing which method made them (shuffled and lettered, a different order for each person),
+  plus "could pass for a different logo" and a note. Saving reveals the names next to Claude's rating. *People vs Claude*
+  compares every saved rating with Claude's (agree within half a point, close within one, the lean, by method, by person,
+  the biggest disagreements): the calibration Claude's blind rating needs. Ratings are kept in the reports database
+  (`ratings` table, `GET`/`POST /api/ratings`), one per person and result (rating again replaces it); they change no
+  report, score or Ranking. Images need their own report with pictures (imports, and set images recorded since Dec 16).
 - **Set results** (`set-results.html`): a set's results at a glance, per background mode. The best method across the set
   (most 1st places, its average Combined, Accuracy, Visual and Editability), the methods by 1st places (top 5, or all),
   the 1st place on each image with its scores (click an image for its whole ranking; *Report* opens its full report), and

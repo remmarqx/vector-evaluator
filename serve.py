@@ -514,6 +514,53 @@ def change_report(rid, raw):
     return (200, b"{}", "application/json") if n else (404, err("No such report."), "application/json")
 
 
+# Blind ratings: people rate a recorded image's outputs 1-5 without seeing which method made them (blind-rating.html),
+# to check Claude's blind rating against people's. Kept in the reports database, apart from the reports (a report deleted
+# keeps its ratings: they're people's work, and each carries Claude's rating at the time for the comparison).
+RATING_OUTPUT = re.compile(r"[a-z0-9-]{1,80}")
+
+
+def ratings_db():
+    db = reports_db()
+    db.execute("""CREATE TABLE IF NOT EXISTS ratings (rater TEXT NOT NULL, report TEXT NOT NULL, output TEXT NOT NULL,
+        made TEXT NOT NULL, image TEXT NOT NULL, engine TEXT NOT NULL, mode TEXT NOT NULL, rating INTEGER NOT NULL,
+        same_logo INTEGER NOT NULL, note TEXT NOT NULL, claude REAL, claude_same INTEGER, PRIMARY KEY (rater, report, output))""")
+    return db
+
+
+def list_ratings():
+    with closing(ratings_db()) as db:
+        rows = db.execute("SELECT rater, report, output, made, image, engine, mode, rating, same_logo, note, claude, claude_same FROM ratings ORDER BY made").fetchall()
+    keys = ("rater", "report", "output", "made", "image", "engine", "mode", "rating", "sameLogo", "note", "claude", "claudeSameLogo")
+    return 200, json.dumps([{**dict(zip(keys, r)), "sameLogo": bool(r[8]), "claudeSameLogo": None if r[11] is None else bool(r[11])} for r in rows]).encode(), "application/json"
+
+
+def save_ratings(raw):
+    """one rater's ratings of one report's outputs: {rater, report, image, ratings: [{output, engine, mode, rating 1-5,
+    sameLogo, note, claude, claudeSameLogo}]} (claude: Claude's rating of it then); rating an output again replaces the earlier rating"""
+    try:
+        d = json.loads(raw)
+        rater, rid, image, rows = d["rater"].strip(), d["report"], d["image"], d["ratings"]
+        ok = (0 < len(rater) <= 60 and REPORT_ID.fullmatch(rid) and isinstance(image, str) and len(image) <= 200
+              and isinstance(rows, list) and 0 < len(rows) <= 200
+              and all(isinstance(x, dict) and isinstance(x.get("output"), str) and RATING_OUTPUT.fullmatch(x["output"])
+                      and isinstance(x.get("engine"), str) and len(x["engine"]) <= 120 and x.get("mode") in ("removed", "preserved")
+                      and x.get("rating") in (1, 2, 3, 4, 5) and isinstance(x.get("sameLogo"), bool)
+                      and isinstance(x.get("note", ""), str) and len(x.get("note", "")) <= 500
+                      and (x.get("claude") is None or (isinstance(x["claude"], (int, float)) and 1 <= x["claude"] <= 5))
+                      and (x.get("claudeSameLogo") is None or isinstance(x["claudeSameLogo"], bool)) for x in rows))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        ok = False
+    if not ok:
+        return 400, err("Send JSON: {rater, report, image, ratings: [{output, engine, mode, rating: 1-5, sameLogo, note, claude}]}."), "application/json"
+    made = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    with closing(ratings_db()) as db, db:
+        db.executemany("INSERT OR REPLACE INTO ratings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       [(rater, rid, x["output"], made, image, x["engine"], x["mode"], x["rating"], int(x["sameLogo"]), x.get("note", ""), x.get("claude"),
+                         None if x.get("claudeSameLogo") is None else int(x["claudeSameLogo"])) for x in rows])
+    return 200, json.dumps({"saved": len(rows)}).encode(), "application/json"
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=ROOT, **kwargs)
@@ -541,6 +588,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send(*list_reports())
         if path == "/api/reports/outcomes":
             return self.send(*report_outcomes())
+        if path == "/api/ratings":
+            return self.send(*list_ratings())
         if path.startswith("/api/reports/") and REPORT_ID.fullmatch(path[13:]):
             return self.send(*report_page(path[13:]))
         if path == "/api/vexel-api/methods":
@@ -567,6 +616,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not REPORT_ID.fullmatch(rid) or not 0 < n <= 1000 or self.headers.get("Content-Type") != "application/json":
                 return self.send(400, err("Send JSON to /api/reports/<id>."), "application/json")
             return self.send(*change_report(rid, self.rfile.read(n)))
+        if url.path == "/api/ratings":
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 < n <= 200_000 or self.headers.get("Content-Type") != "application/json":
+                return self.send(400, err("Send JSON of at most 200 KB."), "application/json")
+            return self.send(*save_ratings(self.rfile.read(n)))
         if url.path not in ("/api/vectorizer-ai", "/api/vexel", "/api/vexel-api", "/api/ai-review", "/api/ocr", "/api/reports"):
             return self.send(404, err("Not found"), "application/json")
         n = int(self.headers.get("Content-Length") or 0)

@@ -362,7 +362,7 @@ for (const menu of [importMenu, $("view-menu")]) {
   document.addEventListener("click", (e) => menu.open && !e.target.closest(`#${menu.id}`) && (menu.open = false));
   menu.addEventListener("keydown", (e) => e.key === "Escape" && ((menu.open = false), menu.querySelector("summary").focus()));
 }
-$("view-menu").querySelector(".menu-list a").addEventListener("click", () => ($("view-menu").open = false));
+$("view-menu").querySelectorAll(".menu-list a").forEach((a) => a.addEventListener("click", () => ($("view-menu").open = false)));
 $("file").addEventListener("click", () => (importMenu.open = false));
 $("report-files").addEventListener("change", (e) => {
   const files = [...e.target.files];
