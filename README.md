@@ -254,7 +254,9 @@ Performance Analysis page:
   every image and beat Vectorizer.AI. Then a table: images scored, the method's average and Vectorizer.AI's on the same
   images, the difference, wins, ties (within 2 points) and losses per image, rejections and failures. **Accuracy** (the
   Vector Metrics score) or **Combined** (the Ranking's); search, engine, mode and outcome filters, sort by any column,
-  click a method for its images (each with a link to its report), and **Export CSV** of the table as shown.
+  click a method for its images (each with a link to its report), and **Export CSV** of the table as shown. The engine
+  list has each of Vexel API's methods too (under *Vexel API*, with *All Vexel API methods*). A short intro says what the
+  page is for, and an ⓘ beside each card, option and column explains it (on hover, keyboard focus or a tap).
 - **Imports**: each recorded image with its date, time, how many reports (imports and sets) used it, and its best
   method and combined score.
 - **Sets**: each set with its date, time, its images (each a link to its section of the set report) and the method with

@@ -63,6 +63,18 @@
   .m-detail table th, .m-detail table td { padding: 5px 10px; border-top: 1px solid var(--line); background: none; }
   .scored small { display: block; color: var(--muted); font-size: 11px; }
   [hidden] { display: none !important; }
+  .rp .lead { color: var(--muted); max-width: 900px; line-height: 1.55; margin: 0 0 6px; }
+  .card-head { display: flex; align-items: baseline; gap: 8px; }
+  .card-head h2 { margin-bottom: 12px; }
+  /* ⓘ bubbles: on hover, keyboard focus or a tap (it takes focus) */
+  .tip { position: relative; display: inline-grid; place-items: center; width: 15px; height: 15px; margin-left: 4px; padding: 0; vertical-align: 1px;
+    border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--muted); font: italic 600 10px/1 Georgia, serif; cursor: help; text-transform: none; letter-spacing: 0; }
+  .tip:hover, .tip:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
+  .tip::after { content: attr(data-tip); position: absolute; z-index: 10; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: 260px; padding: 8px 10px;
+    background: var(--fg); color: var(--panel); border-radius: 8px; font: 400 12px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: left; white-space: normal;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.12s; }
+  .tip:hover::after, .tip:focus::after { opacity: 1; visibility: visible; }
+  th:last-of-type .tip::after, th:nth-last-of-type(2) .tip::after, th:nth-last-of-type(3) .tip::after, .tools > .tip::after, .seg + .tip::after { left: auto; right: -8px; transform: none; }
 </style>
 </head>
 <body>
@@ -83,14 +95,19 @@
   <section id="v-methods" hidden>
     <h1>Method Performance</h1>
     <p class="sub" id="m-sub"></p>
+    <p class="lead">Which vectorizing method does best across every image you've recorded. Each row is one method in one
+      background mode (APEX, APEX classic, each of Vexel API's methods, Vexel v4-r1…), compared with
+      <b>Vectorizer.AI</b>, the benchmark, on the same images. Use it to see which methods beat the benchmark, which come
+      close, and which refuse or fail on some images. Each image counts once, from its latest report; archived reports
+      are left out. Point at an ⓘ (or tap it) for what a number means; click a method for its images.</p>
     <div class="cards">
       <div class="card">
-        <h2 id="c-outcomes"></h2>
+        <div class="card-head"><h2 id="c-outcomes"></h2><button class="tip" type="button" aria-label="What is this?" data-tip="Every method's result for every image, each background mode apart. Scored: it gave an SVG and got a score. Input rejections: the method refused this kind of image (for example Vexel's opacity methods on art with no transparency): that's the method's rule, not a crash. Failures and timeouts: an error, or no answer within the method's time limit.">i</button></div>
         <div class="bar" id="c-bar"></div>
         <div class="key"><span class="ok">Scored<b id="c-ok"></b></span><span class="rej">Input rejections<b id="c-rej"></b></span><span class="fail">Failures and timeouts<b id="c-fail"></b></span></div>
       </div>
       <div class="card">
-        <h2 id="c-full"></h2>
+        <div class="card-head"><h2 id="c-full"></h2><button class="tip" type="button" aria-label="What is this?" data-tip="Methods that gave a scored result for every image here: the fairest ones to compare. Beat: their average on those images is higher than Vectorizer.AI's on the same images. Closest: when none beats it, the one nearest to it.">i</button></div>
         <p id="c-beat"></p>
         <p id="c-top"></p>
       </div>
@@ -100,17 +117,24 @@
         <h2>Methods</h2><span class="pill" id="m-count"></span>
         <span class="grow"></span>
         <input type="search" id="m-q" placeholder="Search methods" aria-label="Search methods">
-        <select id="m-engine" aria-label="Engine"><option value="">All engines</option></select>
+        <select id="m-engine" aria-label="Engine or method"><option value="">All engines</option></select><button class="tip" type="button" aria-label="What is this?" data-tip="One engine, or one of Vexel API's methods (each is its own engine), or all of Vexel API's methods together.">i</button>
         <select id="m-mode" aria-label="Mode"><option value="">Both modes</option><option value="removed">Background removed</option><option value="kept">Background kept</option></select>
-        <select id="m-outcome" aria-label="Outcomes"><option value="">All outcomes</option><option value="all">Scored every image</option><option value="beat">Beats Vectorizer.AI</option><option value="rej">Has rejections</option><option value="fail">Has failures</option></select>
-        <div class="seg" role="group" aria-label="Score"><button type="button" data-score="accuracy" aria-pressed="true" title="The Vector Metrics score: how closely the SVG matches the original (0-100)">Accuracy</button><button type="button" data-score="combined" aria-pressed="false" title="The Ranking's combined score: 50% accuracy, 30% visual, 20% editability">Combined</button></div>
+        <select id="m-outcome" aria-label="Outcomes"><option value="">All outcomes</option><option value="all">Scored every image</option><option value="beat">Beats Vectorizer.AI</option><option value="rej">Has rejections</option><option value="fail">Has failures</option></select><button class="tip" type="button" aria-label="What is this?" data-tip="Scored every image: no gaps. Beats Vectorizer.AI: a higher average than the benchmark on the same images. Has rejections / failures: at least one image the method refused, or failed or timed out on.">i</button>
+        <div class="seg" role="group" aria-label="Score"><button type="button" data-score="accuracy" aria-pressed="true" title="The Vector Metrics score: how closely the SVG matches the original (0-100)">Accuracy</button><button type="button" data-score="combined" aria-pressed="false" title="The Ranking's combined score: 50% accuracy, 30% visual, 20% editability">Combined</button></div><button class="tip" type="button" aria-label="What is this?" data-tip="Accuracy: the Vector Metrics score, how closely the SVG matches the original (0-100). Combined: the Ranking's score, 50% accuracy, 30% visual (Claude's blind look), 20% editability (the recolor test). The whole table switches between the two.">i</button>
       </div>
       <p class="note" id="m-note"></p>
       <table>
         <thead><tr>
-          <th data-k="name">Method</th><th class="n" data-k="scored">Scored</th><th class="n" data-k="avg">Method average</th><th class="n" data-k="vai">Vectorizer.AI average</th>
-          <th class="n" data-k="diff" aria-sort="descending">Difference</th><th class="n" data-k="wins">Wins</th><th class="n" data-k="ties">Ties</th><th class="n" data-k="losses">Losses</th>
-          <th class="n" data-k="rej">Rejected</th><th class="n" data-k="fail">Failed</th><th></th>
+          <th data-k="name">Method</th>
+          <th class="n" data-k="scored">Scored <button class="tip" type="button" aria-label="What is this?" data-tip="How many of the images this method gave a scored result for, of all the images here.">i</button></th>
+          <th class="n" data-k="avg">Method average <button class="tip" type="button" aria-label="What is this?" data-tip="The method's average score (Accuracy or Combined, as chosen) on the images where both it and Vectorizer.AI have a score.">i</button></th>
+          <th class="n" data-k="vai">Vectorizer.AI average <button class="tip" type="button" aria-label="What is this?" data-tip="Vectorizer.AI's average on the same images, in the same background mode: the benchmark to beat.">i</button></th>
+          <th class="n" data-k="diff" aria-sort="descending">Difference <button class="tip" type="button" aria-label="What is this?" data-tip="Method average minus Vectorizer.AI average. Above 0 (green): the method does better than the benchmark; below 0 (red): worse.">i</button></th>
+          <th class="n" data-k="wins">Wins <button class="tip" type="button" aria-label="What is this?" data-tip="Images where the method beat Vectorizer.AI by more than 2 points.">i</button></th>
+          <th class="n" data-k="ties">Ties <button class="tip" type="button" aria-label="What is this?" data-tip="Images where the two are within 2 points of each other.">i</button></th>
+          <th class="n" data-k="losses">Losses <button class="tip" type="button" aria-label="What is this?" data-tip="Images where Vectorizer.AI beat the method by more than 2 points.">i</button></th>
+          <th class="n" data-k="rej">Rejected <button class="tip" type="button" aria-label="What is this?" data-tip="Images the method refused (its rule for that kind of input, for example no transparency to work with).">i</button></th>
+          <th class="n" data-k="fail">Failed <button class="tip" type="button" aria-label="What is this?" data-tip="Images where the method gave an error or no answer within its time limit.">i</button></th><th></th>
         </tr></thead>
         <tbody id="m-rows"></tbody>
       </table>
@@ -197,11 +221,16 @@
   function drawMethods() {
     if (!outcomes) return;
     const { images, bench, list } = methods(), N = images.size;
-    const engines = [...new Set(list.map((g) => g.engine))].sort();
-    const sel = $("m-engine"), keep = sel.value;
-    sel.innerHTML = `<option value="">All engines</option>` + engines.map((e) => `<option${e === keep ? " selected" : ""}>${esc(e)}</option>`).join("");
+    // engines, and each of Vexel API's methods (an engine of its own in the evaluator): "e:<engine>" or "m:<method>"
+    const engines = [...new Set(list.filter((g) => !g.method).map((g) => g.engine))].sort();
+    const vx = [...new Set(list.filter((g) => g.method).map((g) => g.method))].sort((a, b) => parseInt(a) - parseInt(b) || a.localeCompare(b));
+    const sel = $("m-engine"), keep = sel.value, opt = (v, t) => `<option value="${esc(v)}"${v === keep ? " selected" : ""}>${esc(t)}</option>`;
+    sel.innerHTML = `<option value="">All engines</option>` + engines.map((e) => opt(`e:${e}`, e)).join("") +
+      (vx.length ? `<optgroup label="Vexel API (${vx.length} method${vx.length === 1 ? "" : "s"})">${opt("e:Vexel API", "All Vexel API methods")}${vx.map((mt) => opt(`m:${mt}`, mt)).join("")}</optgroup>` : "");
+    if (keep && sel.value !== keep) sel.value = ""; // (gone from the data)
+    const pickOk = (g) => !sel.value || (sel.value.startsWith("m:") ? g.method === sel.value.slice(2) : g.engine === sel.value.slice(2));
     const q = $("m-q").value.trim().toLowerCase(), mode = $("m-mode").value, oc = $("m-outcome").value;
-    const shown = list.filter((g) => (!sel.value || g.engine === sel.value) && (!mode || g.mode === mode) &&
+    const shown = list.filter((g) => pickOk(g) && (!mode || g.mode === mode) &&
       (!q || q.split(/\s+/).every((w) => `${g.name} ${g.sub}`.toLowerCase().includes(w))) &&
       (!oc || (oc === "all" ? g.scored === N : oc === "beat" ? g.diff > 0 : oc === "rej" ? g.rej : g.fail)));
     const { k, dir } = m.sort, val = (g) => (k === "name" ? g.name.toLowerCase() : g[k] ?? -Infinity);
@@ -271,6 +300,7 @@
     }
   }
   $("v-methods").addEventListener("click", (e) => {
+    if (e.target.closest(".tip")) return e.target.closest(".tip").focus(); // (a tap shows its bubble; not a sort, not a row)
     const sb = e.target.closest("[data-score]");
     if (sb) {
       m.score = sb.dataset.score;
