@@ -35,7 +35,7 @@ above the results, doesn't snap).
 
 ## Importing an image
 
-**Import Image…** takes a **PNG, JPG (JPEG) or SVG**, up to 20 MB, and shows it at once as the original. Each file is
+**Import Image ▾ → Single image…** takes a **PNG, JPG (JPEG) or SVG**, up to 20 MB, and shows it at once as the original. Each file is
 checked by what's inside, not its name: a renamed text file, a web page saved as `.svg`, a WebP or GIF, an empty or
 damaged file, or one over 20 MB is refused with the reason, and the image already on screen stays.
 
@@ -48,7 +48,7 @@ debris), its colors as drawn, its own frame, edges at 4× from the file at 4×; 
 segments) and VM-15 are noted, not counted. So it scores 100, and the Ranking, Claude's review and the report follow
 from there: the truth compared with the truth. Checked on the 44 readable ground-truth SVGs of the test sets: all 100.
 Any script inside an SVG never runs and it can't load anything from the web. An SVG with `<text>`, embedded pictures or
-`<use>` references isn't read yet (convert its text to outlines). **Report → A set of images…** checks each file the
+`<use>` references isn't read yet (convert its text to outlines). **Import Image ▾ → Set of images…** checks each file the
 same way and marks a refused one as an error.
 
 The SVG reader (also used for every engine's SVG) reads paths, rects, circles, ellipses, polygons, polylines and lines;
@@ -199,17 +199,21 @@ on the next import.
 
 ## Developer report
 
-**Report** (top bar) saves what the evaluator found, for the people who build the vectorizers (and for AI training):
+**Import Image ▾** (top bar) asks what to import: **Single image…** or **Set of images…**; below them, **Record in
+Reports** (on by default) and **All reports**. The report of what was imported is made when it's done, and shown only
+when asked: **View report** (top bar) is greyed out while an import runs, then opens it at will (*View set report* after
+a set). It's written for the people who build the vectorizers (and for AI training):
 
-- **This image**: one HTML page with each output's scores (Accuracy, Visual, Editability, combined), why it fails in plain
+- **A single image**: one HTML page with each output's scores (Accuracy, Visual, Editability, combined), why it fails in plain
   words and technically (each metric, what was measured, its gates), Claude's review and the places it marked, the AI
   Assisted verdict (with the text check), the editability test, every metric, the Ranking (each method's place in both
   modes, the benchmark under the line), and pictures: the output, where each metric under 5 found its faults (pink, as
   **Where?**) and where Claude sees faults. Its SVG is in it too.
-- **A set of images…**: pick several images; it asks first (new images cost Vectorizer.AI credits and go to Claude).
+- **A set of images**: pick several images; it asks first (new images cost Vectorizer.AI credits and go to Claude).
   Each then runs through every engine and Claude's review, one at a time, behind a window that blocks the app and shows
   each image's state (waiting, vectorizing *k* of *n* results, Claude reviewing, done, or why not) and the overall
-  progress. **Stop after this image** ends it early with what's done. Then one page sums up each method and mode across
+  progress. **Stop after this image** ends it early with what's done. When it's done the window closes and the top bar
+  says the set's report is ready (it doesn't open by itself). Its page sums up each method and mode across
   the set (averages, pass rate, mean place and times ranked 1st, the metrics it fails most and on which images, what's
   hard to edit, Claude's reasons), followed by each image with its original, Ranking, Claude's findings (with the marked
   picture of each output Claude found faults on) and the AI Assisted verdict. Each image's name (↗) opens its **own full
@@ -217,7 +221,7 @@ on the next import.
   only through it (not as an import, not counted twice in Methods), and archived or deleted with it. Sets recorded
   before this have no such page. On the Reports page, a set's image names open them too.
 
-Either way the report opens in a report page over the app, nothing downloaded: **Open in a new tab**, **Export page
+Either way **View report** opens it in a report page over the app, nothing downloaded: **Open in a new tab**, **Export page
 (HTML)**, **Export data (JSON)** or **Close** (Esc). The page also carries its numbers as JSON in
 `<script id="evaluator-data">`, for tools and training sets.
 
@@ -225,12 +229,12 @@ Reports are recorded in a database: `.data/reports.db` next to `serve.py` (SQLit
 never served as a file). It is a file on disk, so reports stay when the app stops, restarts or the computer restarts;
 each one is written to disk before the app says "Recorded". `serve.py` prints where it is and how many reports it holds
 when it starts. To back it up, copy that file while the app is stopped; any SQLite tool opens it. Recorded are:
-- **every import**, while **Report → Record each import** is on (it is by default): once every engine and Claude's
-  review are done, the image's full report is recorded and its name shows "· recorded". **This image** doesn't record
-  the same import twice.
-- **every set** run from **Report → A set of images…**, even one stopped early.
+- **every import**, while **Import Image ▾ → Record in Reports** is on (it is by default): once every engine and
+  Claude's review are done, the image's full report is recorded and its name shows "· recorded".
+- **every set**, while it's on too, even one stopped early (with each image's own full report).
+Viewing a report never records it again; the report page says whether it's recorded.
 
-**Report → All reports** (or http://localhost:8765/reports.html) has three views, laid out like Vexel's Method
+**Import Image ▾ → All reports** (or http://localhost:8765/reports.html) has three views, laid out like Vexel's Method
 Performance Analysis page:
 - **Methods**: every output of every report that isn't archived, per method and mode (each image counted once, from its
   latest report). Two cards: the outcomes (scored, input rejections, failures and timeouts) and how many methods scored
@@ -387,5 +391,5 @@ The test images aren't in this repo any more (removed in 8a2e567). They're in `~
   ground truth (47's). The folder's own README describes every file.
 - **tests 10** and **mascots 10:** the two ten-image sets used for set reports.
 
-Import any of them with **Import Image…**, or several with **Report → A set of images…**. The sports marks are
+Import any of them with **Import Image…**, or several with **Import Image ▾ → Set of images…**. The sports marks are
 trademarks and image 47 is third-party: every import goes to Claude's review, so get the project owner's OK first.

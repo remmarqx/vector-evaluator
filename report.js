@@ -193,21 +193,10 @@ ul{margin:4px 0;padding-left:20px}`;
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
     return res.json();
   }
-  const recordedGen = { gen: -1 }; // (the import already recorded: "This image" doesn't record it twice)
-  async function saveShown(html, reports, kind) {
-    const note = $("rv-saved");
-    if (kind === "import" && recordedGen.gen === state.gen) return void (note.innerHTML = `Recorded · <a href="reports.html" target="_blank" rel="noopener">All reports</a>`);
-    note.textContent = "Recording…";
-    try {
-      await save(html, reports, kind);
-      if (kind === "import") recordedGen.gen = state.gen;
-      note.innerHTML = `Recorded · <a href="reports.html" target="_blank" rel="noopener">All reports</a>`;
-    } catch (e) {
-      note.textContent = `Not recorded: ${e.message}`;
-    }
-  }
+  const recordedGen = { gen: -1 }; // (the import recorded: its report page says so)
+  const RECORDED = `Recorded · <a href="reports.html" target="_blank" rel="noopener">All reports</a>`;
 
-  /** an import, recorded by itself (if "Record each import" is on) once every engine and Claude's review are done */
+  /** an import, recorded by itself (if "Record in Reports" is on) once every engine and Claude's review are done */
   const RECORD = $("report-record");
   try { RECORD.checked = localStorage.getItem("recordImports") !== "0"; } catch {}
   RECORD.addEventListener("change", () => { try { localStorage.setItem("recordImports", RECORD.checked ? "1" : "0"); } catch {} });
@@ -225,11 +214,12 @@ ul{margin:4px 0;padding-left:20px}`;
     }
   }
 
-  /** a finished report, in the report page; exported only if asked */
+  /** a finished report, in the report page (shown when asked, by View report); exported only if asked. note: whether
+   *  it's recorded (HTML) */
   let shown = null;
-  function view(title, html, data, name, reports, kind) {
+  function view(title, html, data, name, note) {
     shown = { html, data, name };
-    saveShown(html, reports, kind);
+    $("rv-saved").innerHTML = note;
     $("rv-title").textContent = title;
     $("rv-frame").srcdoc = html;
     $("report-view").hidden = false;
@@ -240,15 +230,26 @@ ul{margin:4px 0;padding-left:20px}`;
     $("report-view").hidden = true;
     $("rv-frame").srcdoc = "";
     hold(false);
-    $("report-menu").querySelector("summary").focus();
+    $("report-open").focus();
   }
 
-  /** this image's report, in the report page */
-  async function one() {
-    if (!state.img) return alert("Import an image first.");
-    const d = await collect(true);
-    view(`Report: ${d.image}`, page(`Evaluator report: ${d.image}`, imageHTML(d), d), d, `${safe(d.image)}-evaluator-report`, [d], "import");
+  // View report: the last set's report if a set was the last thing imported, else this image's, as it stands now
+  let lastSet = null;
+  const viewBtn = $("report-open");
+  /** an import started (gen: its image) or finished (done: View report ready) */
+  function importing(done) {
+    lastSet = null;
+    viewBtn.disabled = !done;
+    viewBtn.textContent = "View report";
+    viewBtn.title = done ? "This image's report: scores, why results fail, Claude's review, the Ranking, pictures" : "Ready once the import is done";
   }
+  async function one() {
+    if (!state.img) return;
+    const d = await collect(true);
+    const note = recordedGen.gen === state.gen ? RECORDED : RECORD.checked ? "Being recorded (when Claude's review is done)…" : "Not recorded (Record in Reports is off)";
+    view(`Report: ${d.image}`, page(`Evaluator report: ${d.image}`, imageHTML(d), d), d, `${safe(d.image)}-evaluator-report`, note);
+  }
+  viewBtn.addEventListener("click", () => (lastSet ? view(...lastSet) : one().catch((e) => alert(`The report couldn't be made: ${e.message}`))));
 
   /** where one image stands while it runs: its results ready (measured or failed) of all, then Claude's review */
   function progress() {
@@ -262,7 +263,7 @@ ul{margin:4px 0;padding-left:20px}`;
    *  report page */
   async function set(files) {
     if (!files.length) return;
-    if (!confirm(`Run ${files.length} image${files.length === 1 ? "" : "s"} through every engine, one at a time, then show one report?\n\n` +
+    if (!confirm(`Run ${files.length} image${files.length === 1 ? "" : "s"} through the chosen engines, one at a time? View report shows the set's report when it's done.\n\n` +
       `Each new image costs 1 Vectorizer.AI credit, goes to Claude for review, and can take a few minutes (Vexel v4-r1). Images already run come from the cache.\n\n` +
       `The app is busy until the last image is done.`)) return;
     const list = $("rp-list"), t0 = Date.now(), reports = [];
@@ -279,6 +280,7 @@ ul{margin:4px 0;padding-left:20px}`;
     $("rp-stop").disabled = false;
     $("rp-stop").textContent = "Stop after this image";
     $("rp-stop").onclick = () => { stop = true; $("rp-stop").disabled = true; $("rp-stop").textContent = "Stopping after this image…"; };
+    importing(false);
     $("report-progress").hidden = false;
     hold(true);
     addEventListener("beforeunload", stay);
@@ -298,7 +300,7 @@ ul{margin:4px 0;padding-left:20px}`;
           for (let t = 0; t < 900 && aiIds().length && (!state.ai || state.ai.status === "running" || state.aiAgain); t++) await sleep(1000); // (its review)
           // its full report (as a single import's), recorded now; the set page keeps the original and Claude's marks only
           const full = await collect(true);
-          const part = await save(page(`Evaluator report: ${full.image}`, imageHTML(full), full), [full], "image").catch(() => null);
+          const part = RECORD.checked ? await save(page(`Evaluator report: ${full.image}`, imageHTML(full), full), [full], "image").catch(() => null) : null;
           reports.push({ ...full, part: part?.id, outputs: full.outputs.map(({ picture, svg, spots, ...o }) => o) });
           const fails = reports.at(-1).outputs.filter((o) => o.error).length;
           mark(current, fails ? `Done (${fails} output${fails === 1 ? "" : "s"} with no result)` : "Done", "done");
@@ -314,11 +316,16 @@ ul{margin:4px 0;padding-left:20px}`;
       $("report-progress").hidden = true;
       hold(false);
     }
-    $("file-text").textContent = `Report: ${reports.length} of ${files.length} images done`;
-    if (!reports.length) return alert("No image finished, so there's no report.");
-    const data = { images: reports, summary: summary(reports) };
-    view(`Report: ${reports.length} image${reports.length === 1 ? "" : "s"}`, page(`Evaluator report: ${reports.length} images`, setHTML(reports), data), data,
-      `evaluator-report-${reports.length}-images-${new Date().toISOString().slice(0, 10)}`, reports, "set");
+    if (!reports.length) return void ($("file-text").textContent = `Set: none of the ${files.length} images finished, so there's no report`);
+    // its report: recorded now (if Record in Reports is on), shown when View report is pressed
+    const data = { images: reports, summary: summary(reports) }, html = page(`Evaluator report: ${reports.length} images`, setHTML(reports), data);
+    let note = "Not recorded (Record in Reports was off)";
+    if (RECORD.checked) note = await save(html, reports, "set").then(() => RECORDED, (e) => `Not recorded: ${esc(e.message)}`);
+    lastSet = [`Report: ${reports.length} image${reports.length === 1 ? "" : "s"}`, html, data, `evaluator-report-${reports.length}-images-${new Date().toISOString().slice(0, 10)}`, note];
+    viewBtn.disabled = false;
+    viewBtn.textContent = "View set report";
+    viewBtn.title = `The set's report: ${reports.length} image${reports.length === 1 ? "" : "s"}, each method across them`;
+    $("file-text").innerHTML = `Set: ${reports.length} of ${files.length} images done <span class="mono">· report ready${RECORD.checked ? ", recorded" : ""}</span>`;
   }
 
   // the report page's buttons
@@ -327,16 +334,17 @@ ul{margin:4px 0;padding-left:20px}`;
   $("rv-open").addEventListener("click", () => { const u = URL.createObjectURL(new Blob([shown.html], { type: "text/html" })); window.open(u, "_blank"); setTimeout(() => URL.revokeObjectURL(u), 60000); });
   $("rv-html").addEventListener("click", () => download(`${shown.name}.html`, new Blob([shown.html], { type: "text/html" })));
   $("rv-json").addEventListener("click", () => download(`${shown.name}.json`, new Blob([JSON.stringify(shown.data, null, 1)], { type: "application/json" })));
-  return { one, set, collect, summary, record };
+  return { one, set, collect, summary, record, importing };
 })();
 
-$("report-one").addEventListener("click", () => {
-  $("report-menu").open = false;
-  Report.one().catch((e) => alert(`The report couldn't be made: ${e.message}`));
-});
+// the Import menu: shut once a file is picked (or on a click outside it, or Escape)
+const importMenu = $("import-menu");
+document.addEventListener("click", (e) => importMenu.open && !e.target.closest("#import-menu") && (importMenu.open = false));
+importMenu.addEventListener("keydown", (e) => e.key === "Escape" && ((importMenu.open = false), importMenu.querySelector("summary").focus()));
+$("file").addEventListener("click", () => (importMenu.open = false));
 $("report-files").addEventListener("change", (e) => {
   const files = [...e.target.files];
   e.target.value = ""; // (the same files can be chosen again)
-  $("report-menu").open = false;
-  Report.set(files).catch((err) => alert(`The report couldn't be made: ${err.message}`));
+  importMenu.open = false;
+  Report.set(files).catch((err) => alert(`The set couldn't be run: ${err.message}`));
 });

@@ -1055,7 +1055,9 @@ $("file").addEventListener("change", (e) => {
   const f = e.target.files[0];
   e.target.value = ""; // (the same file can be imported again)
   if (!f) return;
-  load(f).then((gen) => gen && Report.record(gen)); // (record skips it if another image came in meanwhile)
+  $("import-menu").open = false;
+  Report.importing(false); // (View report waits for this import)
+  load(f).then((gen) => gen && gen === state.gen && (Report.importing(true), Report.record(gen))); // (record skips it if another image came in meanwhile)
 });
 
 // ---------------------------------------------------------------- Ranking (the Ranking Criterias sheet)
